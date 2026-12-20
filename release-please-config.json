@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "extra-files": [
+    {
+      "type": "json",
+      "path": "app.json",
+      "jsonpath": "$.version"
+    }
+  ],
+  "packages": {
+    "apps/convert": {
+      "component": "convert"
+    },
+    "apps/timers": {
+      "component": "timers"
+    }
+  }
+}

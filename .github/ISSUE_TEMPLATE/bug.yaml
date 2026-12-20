@@ -1,0 +1,19 @@
+name: An app doesn't work
+description: A problem with one of the apps here
+body:
+- type: input
+  attributes:
+    label: App and version
+  validations:
+    required: true
+- type: input
+  attributes:
+    label: Device and version of BonobOS
+    description: From Settings > About
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: What happened, and what did you expect?
+  validations:
+    required: true

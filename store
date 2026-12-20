@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Downloads the app SDK that store.json names, and runs its store tool. `./store --help` shows what that can do.
+
+    ./store sdk v1.2.3       use another version of the SDK
+
+To try an SDK that isn't released, set BONOBOS_SDK to firmware/build/sdk of a BonobOS build.
+"""
+
+import hashlib
+import io
+import json
+import os
+import shutil
+import sys
+import tarfile
+import tempfile
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+RELEASES = "https://github.com/scottt732/bonobos/releases/download"
+CACHE = Path(os.environ.get("BONOBOS_CACHE") or Path.home() / ".cache" / "bonobos")
+
+
+def download(version):
+    with urllib.request.urlopen(f"{RELEASES}/{version}/bonobos-sdk.tar.gz", timeout=60) as response:
+        return response.read()
+
+
+def use(version):
+    store = ROOT / "store.json"
+    about = json.loads(store.read_text())
+    about["sdk"] = {"version": version, "sha256": hashlib.sha256(download(version)).hexdigest()}
+    store.write_text(json.dumps(about, indent=2) + "\n")
+    print(f"This store now uses SDK {version}")
+
+
+def sdk():
+    if os.environ.get("BONOBOS_SDK"):
+        return Path(os.environ["BONOBOS_SDK"])
+    wanted = json.loads((ROOT / "store.json").read_text())["sdk"]
+    folder = CACHE / "sdk" / wanted["sha256"]
+    if not folder.is_dir():
+        print(f"Downloading SDK {wanted['version']}", file=sys.stderr)
+        archive = download(wanted["version"])
+        if hashlib.sha256(archive).hexdigest() != wanted["sha256"]:
+            sys.exit("The SDK is not the one in store.json")
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
+            with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+                tar.extractall(temp, filter="data")
+            (Path(temp) / "sdk").rename(folder)
+    return folder
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "sdk":
+        use(sys.argv[2])
+        return
+    if not shutil.which("uv"):
+        sys.exit("This needs uv: https://docs.astral.sh/uv/getting-started/installation")
+    os.execvp("uv", ["uv", "run", "--quiet", "--script", str(sdk() / "store.py"), "--root", str(ROOT), *sys.argv[1:]])
+
+
+if __name__ == "__main__":
+    main()

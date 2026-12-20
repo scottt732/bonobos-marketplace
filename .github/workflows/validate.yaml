@@ -1,0 +1,30 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+  - cron: "17 5 * * 1"          # Notices when something outside this repository broke the build
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/bonobos
+        key: bonobos-${{ runner.arch }}-${{ hashFiles('store.json') }}
+    - run: ./store check
+    - run: ./store test
+    # Signed with a throwaway key, so this also works for pull requests of people who can't have the real one
+    - run: ./store build --test-key

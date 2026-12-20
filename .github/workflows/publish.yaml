@@ -1,0 +1,82 @@
+name: Publish
+
+# Every change of an app goes into a pull request that raises its version. Merging that one publishes.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:            # Publishes what is in main as it is, such as the first time
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+
+jobs:
+  version:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      released: ${{ steps.release.outputs.releases_created }}
+      apps: ${{ steps.release.outputs.paths_released }}
+    steps:
+    - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+      id: release
+
+  publish:
+    needs: version
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.version.outputs.released == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+    - run: ./store check
+    - run: ./store test
+    - name: Build and sign
+      env:
+        APP_SIGNING_KEY: ${{ secrets.APP_SIGNING_KEY }}
+      run: |
+        if [ -z "$APP_SIGNING_KEY" ]; then
+          echo "::error::Add the secret APP_SIGNING_KEY first. The README says how."
+          exit 1
+        fi
+        umask 077
+        printf '%s\n' "$APP_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+        ./store pages --key "$RUNNER_TEMP/key.pem"
+        rm "$RUNNER_TEMP/key.pem"
+    - name: Put the packages on the branch that devices read
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        cd dist/store
+        git init --quiet --initial-branch store
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add --all
+        git commit --quiet --message "Packages of $GITHUB_SHA"
+        gh auth setup-git
+        git push --force "https://github.com/$GITHUB_REPOSITORY.git" store
+    - name: Add the packages to their releases
+      if: needs.version.outputs.released == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        APPS: ${{ needs.version.outputs.apps }}
+      run: |
+        jq -r '.[]' <<< "$APPS" | while read -r path; do
+          id=${path#apps/}
+          tag="$id-v$(jq -r .version "$path/app.json")"
+          tar -C dist/store/apps -czf "$tag.tar.gz" "$id"
+          gh release upload "$tag" "$tag.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
+        done
