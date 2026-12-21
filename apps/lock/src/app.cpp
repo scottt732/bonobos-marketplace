@@ -25,7 +25,6 @@ struct Settings {
 };
 
 Settings s_settings;    // Saved
-Settings s_editing;     // On the shelf, until Done
 Lock s_lock({0, 0, 0}, {});
 lv_obj_t *s_dial;
 lv_obj_t *s_boxes[3];
@@ -184,12 +183,28 @@ void draw_lock(lv_event_t *e)
     }
 }
 
+// A fast spin moves further, so a lap takes a moment; a slow one moves one number a detent
+int accelerate(int steps, uint32_t &last, int &direction)
+{
+    const uint32_t gap = lv_tick_elaps(last);
+    last = lv_tick_get();
+    const int now = steps > 0 ? 1 : -1;
+    const bool same = now == direction;
+    direction = now;
+    if (!same) {
+        return steps;
+    }
+    return steps * (gap < 25 ? 4 : gap < 50 ? 2 : 1);
+}
+
 void turn(int steps)
 {
     if (!s_dial) {
         return;
     }
-    const Event event = s_lock.turn(steps);
+    static uint32_t last;
+    static int direction;
+    const Event event = s_lock.turn(accelerate(steps, last, direction));
     lv_obj_invalidate(s_dial);
     if (event == Event::Opened) {
         bos_tones(JINGLE, std::size(JINGLE));
@@ -223,17 +238,38 @@ void show_boxes()
             continue;
         }
         char text[8];
-        snprintf(text, sizeof(text), "%02d", s_editing.combination[i]);
+        snprintf(text, sizeof(text), "%02d", s_settings.combination[i]);
         ui::set_button_text(s_boxes[i], text);
         lv_obj_set_style_border_width(s_boxes[i], i == s_selected ? 3 : 0, LV_PART_MAIN);
     }
 }
 
+void save()
+{
+    const char *const NAMES[] = {"first", "second", "third"};
+    for (int i = 0; i < 3; i++) {
+        bos_set_int(bos_self, NAMES[i], s_settings.combination[i]);
+    }
+    bos_set_int(bos_self, "simplified", s_settings.simplified);
+    bos_set_int(bos_self, "authentic", s_settings.authentic);
+    bos_set_int(bos_self, "training", s_settings.training);
+}
+
+// A change on the shelf counts at once, from the start of a new try
+void changed()
+{
+    rebuild_lock();
+    reset_screen();
+}
+
 void menu_turn(int steps)
 {
     if (s_boxes[s_selected]) {
-        s_editing.combination[s_selected] = wrap(s_editing.combination[s_selected] + steps);
+        static uint32_t last;
+        static int direction;
+        s_settings.combination[s_selected] = wrap(s_settings.combination[s_selected] + accelerate(steps, last, direction));
         show_boxes();
+        changed();
     }
 }
 
@@ -248,6 +284,7 @@ void add_switch(lv_obj_t *column, const char *title, bool *value)
         bool *value = static_cast<bool *>(lv_event_get_user_data(e));
         *value = !*value;
         lv_obj_set_state(sw, LV_STATE_CHECKED, *value);
+        changed();
     }, value);
     lv_obj_t *chevron = lv_obj_get_child(row, -1);
     if (chevron && lv_obj_check_type(chevron, &lv_label_class)) {
@@ -264,12 +301,12 @@ void add_switch(lv_obj_t *column, const char *title, bool *value)
 
 void fill_menu(lv_obj_t *page)
 {
-    s_editing = s_settings;
     s_selected = 0;
     lv_obj_add_event_cb(page, [](lv_event_t *) {
         for (lv_obj_t *&box : s_boxes) {
             box = nullptr;
         }
+        save();     // Written once as the shelf closes, not at every detent
     }, LV_EVENT_DELETE, nullptr);
     lv_obj_t *column = bos_ui_column(page);
 
@@ -296,25 +333,11 @@ void fill_menu(lv_obj_t *page)
     show_boxes();
     bos_ui_note(column, "Tap a number, then turn to change it.");
 
-    add_switch(column, "Simplified", &s_editing.simplified);
-    add_switch(column, "Authentic", &s_editing.authentic);
-    add_switch(column, "Training", &s_editing.training);
-    bos_ui_note(column, "Simplified: right, left, right. Authentic: two turns right to the first, left past it "
-                        "once to the second, right to the third. Training buzzes on the right number.");
-
-    bos_ui_button(column, "Done", false, [](lv_event_t *) {
-        s_settings = s_editing;
-        const char *const NAMES[] = {"first", "second", "third"};
-        for (int i = 0; i < 3; i++) {
-            bos_set_int(bos_self, NAMES[i], s_settings.combination[i]);
-        }
-        bos_set_int(bos_self, "simplified", s_settings.simplified);
-        bos_set_int(bos_self, "authentic", s_settings.authentic);
-        bos_set_int(bos_self, "training", s_settings.training);
-        rebuild_lock();
-        reset_screen();
-        bos_menu_close(bos_self);
-    }, nullptr);
+    add_switch(column, "Simplified", &s_settings.simplified);
+    add_switch(column, "Authentic", &s_settings.authentic);
+    add_switch(column, "Training", &s_settings.training);
+    bos_ui_note(column, "Simplified: right, left, right. Authentic: two laps right to the first, left past it "
+                        "once to the second, right to the third.");
 }
 
 void start()
