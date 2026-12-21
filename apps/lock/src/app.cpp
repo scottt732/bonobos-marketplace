@@ -38,7 +38,13 @@ int wrap(int number)
 
 void rebuild_lock()
 {
-    s_lock = Lock(s_settings.combination, {s_settings.simplified, s_settings.authentic});
+    // Lock counts clockwise steps up. On the face, clockwise brings lower numbers to the mark, so the lock
+    // works on the negated numbers: its dial d shows face number -d.
+    std::array<int, 3> negated{};
+    for (int i = 0; i < 3; i++) {
+        negated[i] = wrap(-s_settings.combination[i]);
+    }
+    s_lock = Lock(negated, {s_settings.simplified, s_settings.authentic});
 }
 
 // Drawing
@@ -131,7 +137,8 @@ void number(lv_layer_t *layer, Point c, float angle, const char *text)
 }
 
 // The lock: a fixed bezel with the mark, the turning dial, and the knob in the middle.
-// Numbers go up counterclockwise around the face, so turning clockwise brings higher ones to the mark.
+// Numbers go up clockwise around the face, as on a locker: 5 is right of 0, 35 left of it. Turning clockwise
+// turns the face with the hand, which brings lower numbers to the mark.
 void draw_lock(lv_event_t *e)
 {
     lv_layer_t *layer = lv_event_get_layer(e);
@@ -151,7 +158,7 @@ void draw_lock(lv_event_t *e)
     disc(layer, c, FACE, 0x1E2024, 0x08090A);           // Satin black face
 
     for (int n = 0; n < NUMBERS; n++) {
-        const float a = turn - n * 2 * static_cast<float>(M_PI) / NUMBERS;
+        const float a = turn + n * 2 * static_cast<float>(M_PI) / NUMBERS;
         const bool five = n % 5 == 0;
         line(layer, polar(a, FACE - 6), polar(a, FACE - (five ? 30 : 18)), COLOR_PAINT, five ? 5 : 3);
         if (five) {
