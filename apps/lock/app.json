@@ -1,7 +1,7 @@
 {
   "id": "lock",
   "name": "Lock",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 5,
   "description": "Open it like a locker: right, left, right"
 }
