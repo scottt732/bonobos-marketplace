@@ -12,6 +12,9 @@
     "apps/convert": {
       "component": "convert"
     },
+    "apps/lock": {
+      "component": "lock"
+    },
     "apps/timers": {
       "component": "timers"
     }
