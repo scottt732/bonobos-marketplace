@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/scottt732/bonobos-marketplace/compare/lock-v0.3.0...lock-v0.3.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* turn the lock as a picture, let gestures through, and clear the numbers of the ticks ([70484bd](https://github.com/scottt732/bonobos-marketplace/commit/70484bdd0dd0530b2b6bc7cef001ddc2426070a6))
+
 ## [0.3.0](https://github.com/scottt732/bonobos-marketplace/compare/lock-v0.2.1...lock-v0.3.0) (2026-12-21)
 
 
