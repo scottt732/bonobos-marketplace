@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/scottt732/bonobos-marketplace/compare/lock-v0.2.1...lock-v0.3.0) (2026-12-21)
+
+
+### Features
+
+* spin the lock faster when turning fast, and keep shelf changes at once ([c357e2b](https://github.com/scottt732/bonobos-marketplace/commit/c357e2b51e98628a3064af82b6020a20d8e5f0b1))
+
 ## [0.2.1](https://github.com/scottt732/bonobos-marketplace/compare/lock-v0.2.0...lock-v0.2.1) (2026-12-21)
 
 
