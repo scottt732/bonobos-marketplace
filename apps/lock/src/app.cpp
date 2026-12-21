@@ -12,7 +12,7 @@ namespace {
 
 // The screen is round and 466 px across. Everything is drawn around its middle.
 constexpr float BEZEL = 233, GROOVE = 216, RIM = 210, KNURL = 196, FACE = 192, HUB = 80, CAP = 64;
-constexpr float NUMBER_AT = 150, NUMBER_HEIGHT = 30;
+constexpr float NUMBER_AT = 132, NUMBER_HEIGHT = 28;    // Clear of the long ticks, which end at 162
 constexpr uint32_t COLOR_PAINT = 0xF2F2EE, COLOR_MARK = 0xD3352B, COLOR_OPEN = 0x3CC46B;
 // Two short buzzes from the motor, so they feel unlike a detent's click
 constexpr uint16_t BUZZ[] = {45, 60, 45};
@@ -26,7 +26,8 @@ struct Settings {
 
 Settings s_settings;    // Saved
 Lock s_lock({0, 0, 0}, {});
-lv_obj_t *s_dial;
+lv_obj_t *s_dial, *s_mark;
+lv_draw_buf_t *s_pictures[3];
 lv_obj_t *s_boxes[3];
 int s_selected;
 
@@ -135,51 +136,72 @@ void number(lv_layer_t *layer, Point c, float angle, const char *text)
     }
 }
 
-// The lock: a fixed bezel with the mark, the turning dial, and the knob in the middle.
-// Numbers go up clockwise around the face, as on a locker: 5 is right of 0, 35 left of it. Turning clockwise
-// turns the face with the hand, which brings lower numbers to the mark.
-void draw_lock(lv_event_t *e)
+// The lock is drawn once, as pictures: a fixed bezel, the dial, which turns as a picture, and the knob on
+// top. Numbers go up clockwise around the face, as on a locker: 5 is right of 0, 35 left of it. Turning
+// clockwise turns the face with the hand, which brings lower numbers to the mark.
+
+Point centre(lv_event_t *e)
+{
+    lv_area_t area;
+    lv_obj_get_coords(lv_event_get_current_target_obj(e), &area);
+    return {(area.x1 + area.x2 + 1) / 2.0f, (area.y1 + area.y2 + 1) / 2.0f};
+}
+
+Point polar(Point c, float angle, float r)
+{
+    return {c.x + sinf(angle) * r, c.y - cosf(angle) * r};
+}
+
+void draw_bezel(lv_event_t *e)
+{
+    lv_layer_t *layer = lv_event_get_layer(e);
+    const Point c = centre(e);
+    disc(layer, c, BEZEL, 0xE6E9EC, 0x4E545B);          // Polished steel
+    disc(layer, c, GROOVE, 0x30343A, 0xB9BEC4);         // Its inner bevel, lit from the other side
+}
+
+// At 0 under the mark; the picture is turned for the rest
+void draw_dial(lv_event_t *e)
+{
+    lv_layer_t *layer = lv_event_get_layer(e);
+    const Point c = centre(e);
+    disc(layer, c, RIM, 0x5A6068, 0x23262B);            // The knurled edge
+    for (int i = 0; i < 120; i++) {
+        const float a = i * 2 * static_cast<float>(M_PI) / 120;
+        line(layer, polar(c, a, KNURL), polar(c, a, RIM - 1), (i & 1) ? 0x9AA0A8 : 0x15171A, 3);
+    }
+    disc(layer, c, FACE, 0x1E2024, 0x08090A);           // Satin black face
+    for (int n = 0; n < NUMBERS; n++) {
+        const float a = n * 2 * static_cast<float>(M_PI) / NUMBERS;
+        const bool five = n % 5 == 0;
+        line(layer, polar(c, a, FACE - 6), polar(c, a, FACE - (five ? 30 : 18)), COLOR_PAINT, five ? 5 : 3);
+        if (five) {
+            char text[4];
+            snprintf(text, sizeof(text), "%d", n);
+            number(layer, polar(c, a, NUMBER_AT), a, text);
+        }
+    }
+}
+
+// A raised boss with a dished cap, and its shadow on the face
+void draw_knob(lv_event_t *e)
+{
+    lv_layer_t *layer = lv_event_get_layer(e);
+    const Point c = centre(e);
+    disc(layer, c, HUB, 0xEDEFF1, 0x5C626A, 36);
+    disc(layer, c, CAP, 0x737981, 0xE2E5E8);
+}
+
+// The mark on the bezel, pointing down at the dial
+void draw_mark(lv_event_t *e)
 {
     lv_layer_t *layer = lv_event_get_layer(e);
     lv_area_t area;
     lv_obj_get_coords(lv_event_get_current_target_obj(e), &area);
-    const Point c = {(area.x1 + area.x2 + 1) / 2.0f, (area.y1 + area.y2 + 1) / 2.0f};
-    const float turn = s_lock.dial() * 2 * static_cast<float>(M_PI) / NUMBERS;
-    auto polar = [&](float angle, float r) { return Point{c.x + sinf(angle) * r, c.y - cosf(angle) * r}; };
-
-    disc(layer, c, BEZEL, 0xE6E9EC, 0x4E545B);          // Polished steel
-    disc(layer, c, GROOVE, 0x30343A, 0xB9BEC4);         // Its inner bevel, lit from the other side
-    disc(layer, c, RIM, 0x5A6068, 0x23262B);            // The dial's knurled edge
-    for (int i = 0; i < 120; i++) {
-        const float a = turn + i * 2 * static_cast<float>(M_PI) / 120;
-        line(layer, polar(a, KNURL), polar(a, RIM - 1), (i & 1) ? 0x9AA0A8 : 0x15171A, 3);
-    }
-    disc(layer, c, FACE, 0x1E2024, 0x08090A);           // Satin black face
-
-    for (int n = 0; n < NUMBERS; n++) {
-        const float a = turn + n * 2 * static_cast<float>(M_PI) / NUMBERS;
-        const bool five = n % 5 == 0;
-        line(layer, polar(a, FACE - 6), polar(a, FACE - (five ? 30 : 18)), COLOR_PAINT, five ? 5 : 3);
-        if (five) {
-            char text[4];
-            snprintf(text, sizeof(text), "%d", n);
-            number(layer, polar(a, NUMBER_AT), a, text);
-        }
-    }
-
-    // The knob: a raised boss with a dished cap, and grip notches that turn with it
-    disc(layer, c, HUB, 0xEDEFF1, 0x5C626A, 36);
-    for (int i = 0; i < 24; i++) {
-        const float a = turn + i * 2 * static_cast<float>(M_PI) / 24;
-        line(layer, polar(a, CAP + 4), polar(a, HUB - 3), 0x40454C, 3, LV_OPA_80);
-    }
-    disc(layer, c, CAP, 0x737981, 0xE2E5E8);
-
-    // The mark on the bezel, pointing down at the dial
     const uint32_t mark = s_lock.is_open() ? COLOR_OPEN : COLOR_MARK;
-    const Point tip = {c.x, c.y - RIM + 2};
-    for (int x = -13; x <= 13; x++) {
-        line(layer, tip, {c.x + x, c.y - BEZEL + 4}, mark, 2);
+    const Point tip = {(area.x1 + area.x2 + 1) / 2.0f, static_cast<float>(area.y2)};
+    for (int32_t x = area.x1; x <= area.x2; x++) {
+        line(layer, tip, {static_cast<float>(x), static_cast<float>(area.y1)}, mark, 2);
     }
 }
 
@@ -194,7 +216,7 @@ int accelerate(int steps, uint32_t &last, int &direction)
     if (!same) {
         return steps;
     }
-    return steps * (gap < 25 ? 4 : gap < 50 ? 2 : 1);
+    return steps * (gap < 30 ? 4 : gap < 70 ? 2 : 1);
 }
 
 void turn(int steps)
@@ -204,8 +226,12 @@ void turn(int steps)
     }
     static uint32_t last;
     static int direction;
+    const bool was_open = s_lock.is_open();
     const Event event = s_lock.turn(accelerate(steps, last, direction));
-    lv_obj_invalidate(s_dial);
+    lv_image_set_rotation(s_dial, s_lock.dial() * 3600 / NUMBERS);
+    if (s_lock.is_open() != was_open) {
+        lv_obj_invalidate(s_mark);
+    }
     if (event == Event::Opened) {
         bos_tones(JINGLE, std::size(JINGLE));
     } else if (s_settings.training && s_lock.on_target()) {
@@ -213,19 +239,51 @@ void turn(int steps)
     }
 }
 
+// Draws `draw` once into a picture `size` across, in the middle of the screen. Touches go through it, so
+// the gestures that leave the app still work.
+lv_obj_t *picture(lv_obj_t *screen, int size, lv_event_cb_t draw, lv_color_format_t format, int slot)
+{
+    lv_obj_t *canvas = bos_ui_plain(screen);
+    lv_obj_set_size(canvas, size, size);
+    lv_obj_center(canvas);
+    lv_obj_add_event_cb(canvas, draw, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_update_layout(canvas);
+    s_pictures[slot] = lv_snapshot_create_draw_buf(canvas, format);
+    if (s_pictures[slot] && lv_snapshot_take_to_draw_buf(canvas, format, s_pictures[slot]) != LV_RESULT_OK) {
+        lv_draw_buf_destroy(s_pictures[slot]);
+        s_pictures[slot] = nullptr;
+    }
+    lv_obj_delete(canvas);
+    lv_obj_t *image = lv_image_create(screen);
+    lv_obj_remove_flag(image, LV_OBJ_FLAG_CLICKABLE);
+    if (s_pictures[slot]) {
+        lv_image_set_src(image, s_pictures[slot]);
+    }
+    lv_obj_center(image);
+    lv_image_set_pivot(image, size / 2, size / 2);
+    return image;
+}
+
 void build_screen(lv_obj_t *screen)
 {
     ui::black(screen);
-    s_dial = bos_ui_plain(screen);
-    lv_obj_set_size(s_dial, lv_pct(100), lv_pct(100));
-    lv_obj_center(s_dial);
-    lv_obj_add_event_cb(s_dial, draw_lock, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+    picture(screen, static_cast<int>(2 * BEZEL), draw_bezel, LV_COLOR_FORMAT_RGB565, 0);
+    s_dial = picture(screen, static_cast<int>(2 * RIM), draw_dial, LV_COLOR_FORMAT_ARGB8888, 1);
+    picture(screen, static_cast<int>(2 * (HUB + 28)), draw_knob, LV_COLOR_FORMAT_ARGB8888, 2);
+    s_mark = bos_ui_plain(screen);
+    lv_obj_remove_flag(s_mark, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(s_mark, 27, static_cast<int>(BEZEL - RIM));
+    lv_obj_align(s_mark, LV_ALIGN_TOP_MID, 0, 4);
+    lv_obj_add_event_cb(s_mark, draw_mark, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_image_set_rotation(s_dial, s_lock.dial() * 3600 / NUMBERS);
 }
 
 void reset_screen()
 {
     if (s_dial) {
-        lv_obj_invalidate(s_dial);
+        lv_image_set_rotation(s_dial, s_lock.dial() * 3600 / NUMBERS);
+        lv_obj_invalidate(s_mark);
     }
 }
 
@@ -358,7 +416,13 @@ void open(lv_obj_t *screen)
 
 void close()
 {
-    s_dial = nullptr;
+    s_dial = s_mark = nullptr;     // The screen and its pictures' objects are gone
+    for (lv_draw_buf_t *&buf : s_pictures) {
+        if (buf) {
+            lv_draw_buf_destroy(buf);
+            buf = nullptr;
+        }
+    }
 }
 
 } // namespace
