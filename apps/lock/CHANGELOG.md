@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/scottt732/bonobos-marketplace/compare/lock-v0.2.0...lock-v0.2.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* number the lock's face clockwise, as on a locker ([91cef12](https://github.com/scottt732/bonobos-marketplace/commit/91cef126418b1afa4bf5ac68b8f17d38ee0fd112))
+
 ## [0.2.0](https://github.com/scottt732/bonobos-marketplace/compare/lock-v0.1.0...lock-v0.2.0) (2026-12-21)
 
 
