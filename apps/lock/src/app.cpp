@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include "lock.hpp"
 #include "ui.hpp"
 
@@ -9,15 +10,14 @@ using lock::NUMBERS;
 
 namespace {
 
-constexpr int FACE = 256, FACE_Y = 116;             // The dial face, and its top
-constexpr int SHACKLE = 144, SHACKLE_Y = 56;        // The shackle's width, and its top when locked
-constexpr int SHACKLE_RISE = 30;
-constexpr int MARKER_Y = FACE_Y - 20;
-constexpr uint32_t COLOR_FACE = 0x1C1D24, COLOR_TICK = 0x8E929E, COLOR_METAL = 0x6B7A86;
-constexpr uint16_t BUZZ[] = {30};
+// The screen is round and 466 px across. Everything is drawn around its middle.
+constexpr float BEZEL = 233, GROOVE = 216, RIM = 210, KNURL = 196, FACE = 192, HUB = 80, CAP = 64;
+constexpr float NUMBER_AT = 150, NUMBER_HEIGHT = 30;
+constexpr uint32_t COLOR_PAINT = 0xF2F2EE, COLOR_MARK = 0xD3352B, COLOR_OPEN = 0x3CC46B;
+// Two short buzzes from the motor, so they feel unlike a detent's click
+constexpr uint16_t BUZZ[] = {45, 60, 45};
 // Our own: rising, with a pause before the last, high note
 constexpr bos_tone_t JINGLE[] = {{523, 110}, {659, 110}, {784, 110}, {1047, 160}, {0, 60}, {1319, 420}};
-const char *const FACE_NUMBERS[] = {"0", "5", "10", "15", "20", "25", "30", "35"};
 
 struct Settings {
     std::array<int, 3> combination{};
@@ -27,7 +27,7 @@ struct Settings {
 Settings s_settings;    // Saved
 Settings s_editing;     // On the shelf, until Done
 Lock s_lock({0, 0, 0}, {});
-lv_obj_t *s_face, *s_shackle, *s_open_label, *s_numbers[3];
+lv_obj_t *s_dial;
 lv_obj_t *s_boxes[3];
 int s_selected;
 
@@ -41,220 +41,170 @@ void rebuild_lock()
     s_lock = Lock(s_settings.combination, {s_settings.simplified, s_settings.authentic});
 }
 
-// The face, drawn turned so that the dial's number is under the marker. Numbers go up clockwise.
-void draw_face(lv_event_t *e)
+// Drawing
+
+struct Point {
+    float x, y;
+};
+
+lv_point_precise_t at(Point p)
 {
-    lv_obj_t *face = lv_event_get_current_target_obj(e);
-    lv_layer_t *layer = lv_event_get_layer(e);
-    lv_area_t area;
-    lv_obj_get_coords(face, &area);
-    const float cx = (area.x1 + area.x2) / 2.0f, cy = (area.y1 + area.y2) / 2.0f, r = FACE / 2.0f;
-    const lv_font_t *font = bos_font(22);
-    const int line_height = lv_font_get_line_height(font);
-    for (int n = 0; n < NUMBERS; n++) {
-        const float angle = (n - s_lock.dial()) * 2 * static_cast<float>(M_PI) / NUMBERS;
-        const float sx = sinf(angle), sy = -cosf(angle);
-        const bool big = n % 5 == 0;
-        lv_draw_line_dsc_t line;
-        lv_draw_line_dsc_init(&line);
-        line.color = lv_color_hex(big ? BOS_COLOR_TEXT : COLOR_TICK);
-        line.width = big ? 4 : 2;
-        line.round_start = line.round_end = 1;
-        const float outer = r - 10, inner = r - (big ? 28 : 20);
-        line.p1 = {static_cast<lv_value_precise_t>(cx + sx * outer), static_cast<lv_value_precise_t>(cy + sy * outer)};
-        line.p2 = {static_cast<lv_value_precise_t>(cx + sx * inner), static_cast<lv_value_precise_t>(cy + sy * inner)};
-        lv_draw_line(layer, &line);
-        if (big) {
-            lv_draw_label_dsc_t label;
-            lv_draw_label_dsc_init(&label);
-            label.text = FACE_NUMBERS[n / 5];
-            label.text_static = 1;
-            label.font = font;
-            label.color = lv_color_hex(BOS_COLOR_TEXT);
-            label.align = LV_TEXT_ALIGN_CENTER;
-            const float at = r - 52;
-            const int x = static_cast<int>(lroundf(cx + sx * at)), y = static_cast<int>(lroundf(cy + sy * at));
-            const lv_area_t box = {x - 30, y - line_height / 2, x + 30, y + line_height / 2};
-            lv_draw_label(layer, &label, &box);
+    return {static_cast<lv_value_precise_t>(p.x), static_cast<lv_value_precise_t>(p.y)};
+}
+
+// A disc, lit from above: `top` at its top edge, `bottom` at its bottom
+void disc(lv_layer_t *layer, Point c, float r, uint32_t top, uint32_t bottom, int shadow = 0)
+{
+    lv_draw_rect_dsc_t rect;
+    lv_draw_rect_dsc_init(&rect);
+    rect.radius = LV_RADIUS_CIRCLE;
+    rect.bg_opa = LV_OPA_COVER;
+    rect.bg_color = lv_color_hex(top);
+    rect.bg_grad.dir = LV_GRAD_DIR_VER;
+    rect.bg_grad.stops_count = 2;
+    rect.bg_grad.stops[0] = {lv_color_hex(top), LV_OPA_COVER, 0};
+    rect.bg_grad.stops[1] = {lv_color_hex(bottom), LV_OPA_COVER, 255};
+    if (shadow) {
+        rect.shadow_color = lv_color_black();
+        rect.shadow_opa = LV_OPA_70;
+        rect.shadow_width = shadow;
+        rect.shadow_offset_y = shadow / 3;
+    }
+    const lv_area_t area = {static_cast<int32_t>(lroundf(c.x - r)), static_cast<int32_t>(lroundf(c.y - r)),
+                            static_cast<int32_t>(lroundf(c.x + r)) - 1, static_cast<int32_t>(lroundf(c.y + r)) - 1};
+    lv_draw_rect(layer, &rect, &area);
+}
+
+void line(lv_layer_t *layer, Point a, Point b, uint32_t color, int width, lv_opa_t opa = LV_OPA_COVER)
+{
+    lv_draw_line_dsc_t dsc;
+    lv_draw_line_dsc_init(&dsc);
+    dsc.color = lv_color_hex(color);
+    dsc.width = width;
+    dsc.opa = opa;
+    dsc.round_start = dsc.round_end = 1;
+    dsc.p1 = at(a);
+    dsc.p2 = at(b);
+    lv_draw_line(layer, &dsc);
+}
+
+// Digits as strokes, in a box 0.6 wide and 1 high, y down. Strokes keep them sharp at any angle.
+struct Stroke {
+    const float (*points)[2];
+    int count;
+};
+constexpr float D0[][2] = {{0.30f, 0}, {0.48f, 0.06f}, {0.58f, 0.25f}, {0.60f, 0.5f}, {0.58f, 0.75f}, {0.48f, 0.94f},
+                           {0.30f, 1}, {0.12f, 0.94f}, {0.02f, 0.75f}, {0, 0.5f}, {0.02f, 0.25f}, {0.12f, 0.06f},
+                           {0.30f, 0}};
+constexpr float D1[][2] = {{0.12f, 0.2f}, {0.36f, 0}, {0.36f, 1}};
+constexpr float D2[][2] = {{0.03f, 0.22f}, {0.12f, 0.06f}, {0.30f, 0}, {0.48f, 0.06f}, {0.57f, 0.22f},
+                           {0.54f, 0.40f}, {0.38f, 0.57f}, {0.02f, 1}, {0.60f, 1}};
+constexpr float D3[][2] = {{0.04f, 0.13f}, {0.18f, 0.02f}, {0.38f, 0}, {0.53f, 0.08f}, {0.56f, 0.24f},
+                           {0.47f, 0.40f}, {0.26f, 0.47f}, {0.47f, 0.53f}, {0.59f, 0.68f}, {0.57f, 0.86f},
+                           {0.42f, 0.98f}, {0.22f, 1}, {0.02f, 0.89f}};
+constexpr float D5[][2] = {{0.56f, 0}, {0.10f, 0}, {0.05f, 0.45f}, {0.22f, 0.38f}, {0.40f, 0.39f}, {0.55f, 0.49f},
+                           {0.60f, 0.68f}, {0.55f, 0.88f}, {0.38f, 1}, {0.18f, 1}, {0.02f, 0.90f}};
+constexpr Stroke DIGITS[] = {{D0, 13}, {D1, 3}, {D2, 9}, {D3, 13}, {}, {D5, 11}};
+constexpr float DIGIT_WIDTH = 0.6f, DIGIT_GAP = 0.2f;
+
+// Draws `text` upright toward the rim, centred on `c`, at `angle` (radians clockwise from the top)
+void number(lv_layer_t *layer, Point c, float angle, const char *text)
+{
+    const Point right = {cosf(angle), sinf(angle)}, down = {-sinf(angle), cosf(angle)};
+    const int count = static_cast<int>(strlen(text));
+    const float h = NUMBER_HEIGHT, width = (count * DIGIT_WIDTH + (count - 1) * DIGIT_GAP) * h;
+    for (int pass = 0; pass < 2; pass++) {      // First a shadow, as if the paint sat in an engraving
+        const Point shift = pass ? Point{0, 0} : Point{1.2f, 1.8f};
+        for (int i = 0; i < count; i++) {
+            const Stroke &digit = DIGITS[text[i] - '0'];
+            const float left = -width / 2 + i * (DIGIT_WIDTH + DIGIT_GAP) * h;
+            auto place = [&](const float p[2]) {
+                const float u = left + p[0] * h, v = (p[1] - 0.5f) * h;
+                return Point{c.x + shift.x + u * right.x + v * down.x, c.y + shift.y + u * right.y + v * down.y};
+            };
+            for (int k = 1; k < digit.count; k++) {
+                line(layer, place(digit.points[k - 1]), place(digit.points[k]), pass ? COLOR_PAINT : 0x000000, 4,
+                     pass ? LV_OPA_COVER : LV_OPA_60);
+            }
         }
     }
 }
 
-// A triangle pointing down at the face, drawn with lines from its tip
-void draw_marker(lv_event_t *e)
+// The lock: a fixed bezel with the mark, the turning dial, and the knob in the middle.
+// Numbers go up counterclockwise around the face, so turning clockwise brings higher ones to the mark.
+void draw_lock(lv_event_t *e)
 {
     lv_layer_t *layer = lv_event_get_layer(e);
     lv_area_t area;
     lv_obj_get_coords(lv_event_get_current_target_obj(e), &area);
-    lv_draw_line_dsc_t line;
-    lv_draw_line_dsc_init(&line);
-    line.color = lv_color_hex(BOS_COLOR_ACCENT);
-    line.width = 2;
-    const lv_value_precise_t tip_x = (area.x1 + area.x2) / 2, tip_y = area.y2;
-    for (int32_t x = area.x1; x <= area.x2; x++) {
-        line.p1 = {tip_x, tip_y};
-        line.p2 = {static_cast<lv_value_precise_t>(x), static_cast<lv_value_precise_t>(area.y1)};
-        lv_draw_line(layer, &line);
+    const Point c = {(area.x1 + area.x2 + 1) / 2.0f, (area.y1 + area.y2 + 1) / 2.0f};
+    const float turn = s_lock.dial() * 2 * static_cast<float>(M_PI) / NUMBERS;
+    auto polar = [&](float angle, float r) { return Point{c.x + sinf(angle) * r, c.y - cosf(angle) * r}; };
+
+    disc(layer, c, BEZEL, 0xE6E9EC, 0x4E545B);          // Polished steel
+    disc(layer, c, GROOVE, 0x30343A, 0xB9BEC4);         // Its inner bevel, lit from the other side
+    disc(layer, c, RIM, 0x5A6068, 0x23262B);            // The dial's knurled edge
+    for (int i = 0; i < 120; i++) {
+        const float a = turn + i * 2 * static_cast<float>(M_PI) / 120;
+        line(layer, polar(a, KNURL), polar(a, RIM - 1), (i & 1) ? 0x9AA0A8 : 0x15171A, 3);
     }
-}
+    disc(layer, c, FACE, 0x1E2024, 0x08090A);           // Satin black face
 
-void show_locked()
-{
-    const int count = s_lock.locked_count();
-    const std::array<int, 3> numbers = s_lock.locked();
-    for (int i = 0; i < 3; i++) {
-        char text[8];
-        snprintf(text, sizeof(text), i < count ? "%02d" : "__", numbers[i]);
-        ui::set_text(s_numbers[i], text);
+    for (int n = 0; n < NUMBERS; n++) {
+        const float a = turn - n * 2 * static_cast<float>(M_PI) / NUMBERS;
+        const bool five = n % 5 == 0;
+        line(layer, polar(a, FACE - 6), polar(a, FACE - (five ? 30 : 18)), COLOR_PAINT, five ? 5 : 3);
+        if (five) {
+            char text[4];
+            snprintf(text, sizeof(text), "%d", n);
+            number(layer, polar(a, NUMBER_AT), a, text);
+        }
     }
-}
 
-void move_shackle(int32_t from, int32_t to, uint32_t ms, lv_anim_path_cb_t path)
-{
-    lv_anim_t anim;
-    lv_anim_init(&anim);
-    lv_anim_set_var(&anim, s_shackle);
-    lv_anim_set_values(&anim, from, to);
-    lv_anim_set_duration(&anim, ms);
-    lv_anim_set_path_cb(&anim, path);
-    lv_anim_set_exec_cb(&anim, [](void *obj, int32_t y) { lv_obj_set_y(static_cast<lv_obj_t *>(obj), y); });
-    lv_anim_start(&anim);
-}
-
-void shake()
-{
-    lv_anim_t anim;
-    lv_anim_init(&anim);
-    lv_anim_set_var(&anim, s_face);
-    lv_anim_set_values(&anim, 0, 300);
-    lv_anim_set_duration(&anim, 300);
-    lv_anim_set_exec_cb(&anim, [](void *obj, int32_t ms) {
-        // Three times to either side, 12 px, back in the middle at the end
-        const float x = 12 * sinf(ms * 3 * 2 * static_cast<float>(M_PI) / 300);
-        lv_obj_set_x(static_cast<lv_obj_t *>(obj), static_cast<int32_t>(lroundf(x)));
-    });
-    lv_anim_start(&anim);
-}
-
-// Back to locked, at once: for a new combination
-void reset_screen()
-{
-    if (!s_face) {
-        return;
+    // The knob: a raised boss with a dished cap, and grip notches that turn with it
+    disc(layer, c, HUB, 0xEDEFF1, 0x5C626A, 36);
+    for (int i = 0; i < 24; i++) {
+        const float a = turn + i * 2 * static_cast<float>(M_PI) / 24;
+        line(layer, polar(a, CAP + 4), polar(a, HUB - 3), 0x40454C, 3, LV_OPA_80);
     }
-    lv_anim_delete(s_shackle, nullptr);
-    lv_obj_set_y(s_shackle, SHACKLE_Y);
-    lv_anim_delete(s_face, nullptr);
-    lv_obj_set_x(s_face, 0);
-    ui::set_hidden(s_open_label, true);
-    show_locked();
-    lv_obj_invalidate(s_face);
+    disc(layer, c, CAP, 0x737981, 0xE2E5E8);
+
+    // The mark on the bezel, pointing down at the dial
+    const uint32_t mark = s_lock.is_open() ? COLOR_OPEN : COLOR_MARK;
+    const Point tip = {c.x, c.y - RIM + 2};
+    for (int x = -13; x <= 13; x++) {
+        line(layer, tip, {c.x + x, c.y - BEZEL + 4}, mark, 2);
+    }
 }
 
 void turn(int steps)
 {
-    if (!s_face) {
+    if (!s_dial) {
         return;
     }
-    const bool was_open = s_lock.is_open();
     const Event event = s_lock.turn(steps);
-    lv_obj_invalidate(s_face);
-    if (was_open && !s_lock.is_open()) {
-        ui::set_hidden(s_open_label, true);
-        move_shackle(lv_obj_get_y(s_shackle), SHACKLE_Y, 150, lv_anim_path_ease_in);
-    }
-    switch (event) {
-    case Event::Opened:
-        ui::set_hidden(s_open_label, false);
-        move_shackle(lv_obj_get_y(s_shackle), SHACKLE_Y - SHACKLE_RISE, 250, lv_anim_path_overshoot);
+    lv_obj_invalidate(s_dial);
+    if (event == Event::Opened) {
         bos_tones(JINGLE, std::size(JINGLE));
-        break;
-    case Event::Failed:
-        shake();
-        break;
-    case Event::Locked:
-    case Event::None:
-        break;
-    }
-    show_locked();
-    if (s_settings.training && s_lock.on_target()) {
+    } else if (s_settings.training && s_lock.on_target()) {
         bos_buzz(BUZZ, std::size(BUZZ));
-    }
-}
-
-lv_obj_t *dot(lv_obj_t *parent)
-{
-    lv_obj_t *obj = bos_ui_plain(parent);
-    lv_obj_set_size(obj, 6, 6);
-    lv_obj_set_style_radius(obj, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(obj, lv_color_hex(BOS_COLOR_HINT), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-    return obj;
-}
-
-void build_shackle(lv_obj_t *screen)
-{
-    constexpr int WIDTH = 22, LEGS = 70;
-    s_shackle = bos_ui_plain(screen);
-    lv_obj_set_size(s_shackle, SHACKLE, SHACKLE / 2 + LEGS);
-    lv_obj_align(s_shackle, LV_ALIGN_TOP_MID, 0, SHACKLE_Y);
-    lv_obj_t *arc = lv_arc_create(s_shackle);
-    lv_obj_set_size(arc, SHACKLE, SHACKLE);
-    lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-    lv_arc_set_bg_angles(arc, 180, 360);
-    lv_obj_set_style_arc_width(arc, WIDTH, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(arc, lv_color_hex(COLOR_METAL), LV_PART_MAIN);
-    lv_obj_set_style_arc_rounded(arc, false, LV_PART_MAIN);
-    lv_obj_set_style_arc_opa(arc, LV_OPA_TRANSP, LV_PART_INDICATOR);
-    lv_obj_set_style_opa(arc, LV_OPA_TRANSP, LV_PART_KNOB);
-    for (int side = 0; side < 2; side++) {
-        lv_obj_t *leg = bos_ui_plain(s_shackle);
-        lv_obj_set_size(leg, WIDTH, LEGS);
-        lv_obj_set_pos(leg, side ? SHACKLE - WIDTH : 0, SHACKLE / 2);
-        lv_obj_set_style_bg_color(leg, lv_color_hex(COLOR_METAL), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(leg, LV_OPA_COVER, LV_PART_MAIN);
     }
 }
 
 void build_screen(lv_obj_t *screen)
 {
     ui::black(screen);
-    build_shackle(screen);      // First, so the face covers its legs
+    s_dial = bos_ui_plain(screen);
+    lv_obj_set_size(s_dial, lv_pct(100), lv_pct(100));
+    lv_obj_center(s_dial);
+    lv_obj_add_event_cb(s_dial, draw_lock, LV_EVENT_DRAW_MAIN, nullptr);
+}
 
-    s_face = bos_ui_plain(screen);
-    lv_obj_set_size(s_face, FACE, FACE);
-    lv_obj_align(s_face, LV_ALIGN_TOP_MID, 0, FACE_Y);
-    lv_obj_set_style_radius(s_face, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_face, lv_color_hex(COLOR_FACE), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_face, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_face, lv_color_hex(COLOR_METAL), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_face, 4, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_face, draw_face, LV_EVENT_DRAW_MAIN, nullptr);
-    s_open_label = bos_ui_label(s_face, bos_font(32), BOS_COLOR_ACCENT);
-    lv_label_set_text(s_open_label, "Open");
-    lv_obj_center(s_open_label);
-    lv_obj_add_flag(s_open_label, LV_OBJ_FLAG_HIDDEN);
-
-    lv_obj_t *marker = bos_ui_plain(screen);
-    lv_obj_set_size(marker, 25, 18);
-    lv_obj_align(marker, LV_ALIGN_TOP_MID, 0, MARKER_Y);
-    lv_obj_add_event_cb(marker, draw_marker, LV_EVENT_DRAW_MAIN, nullptr);
-
-    // What is locked in so far: 12 · 34 · __
-    lv_obj_t *row = bos_ui_plain(screen);
-    lv_obj_set_size(row, 240, LV_SIZE_CONTENT);
-    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, FACE_Y + FACE + 10);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(row, 14, LV_PART_MAIN);
-    for (int i = 0; i < 3; i++) {
-        if (i) {
-            dot(row);
-        }
-        s_numbers[i] = bos_ui_label(row, bos_font(32), BOS_COLOR_TEXT);
-        lv_label_set_text(s_numbers[i], "");
+void reset_screen()
+{
+    if (s_dial) {
+        lv_obj_invalidate(s_dial);
     }
-    show_locked();
 }
 
 // The shelf
@@ -378,10 +328,7 @@ void open(lv_obj_t *screen)
 
 void close()
 {
-    s_face = s_shackle = s_open_label = nullptr;
-    for (lv_obj_t *&number : s_numbers) {
-        number = nullptr;
-    }
+    s_dial = nullptr;
 }
 
 } // namespace
