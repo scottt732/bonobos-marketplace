@@ -1,0 +1,34 @@
+{
+ "format": 1,
+ "name": "BonobOS Marketplace",
+ "key": "43d0425547e0869cdcc30ac940dc81ad02d659d6e75c4f2f418cee462138ad00",
+ "apps": [
+  {
+   "id": "convert",
+   "name": "Convert",
+   "version": "1.2.0",
+   "api": 3,
+   "description": "Teaspoons, cups, grams and more",
+   "size": 33137,
+   "digest": "568fdc97d0e77c9f8c39aab374cf3c08b9f3d1ece5e5ac43a4f0757359832699"
+  },
+  {
+   "id": "lock",
+   "name": "Lock",
+   "version": "0.3.1",
+   "api": 5,
+   "description": "Open it like a locker: right, left, right",
+   "size": 29587,
+   "digest": "c41b29d0cc6dadf6464726822a2aaf714fa2c1c7dbacffbc71909edd75ef5819"
+  },
+  {
+   "id": "timers",
+   "name": "Timers",
+   "version": "1.2.0",
+   "api": 3,
+   "description": "Several kitchen timers at once",
+   "size": 107737,
+   "digest": "c5aeb29d5418d9c38a3828323591a0a68bc881c62e217b19280ed579ba529bde"
+  }
+ ]
+}
