@@ -55,7 +55,8 @@ public:
 
     void show(const Scene &scene);
     // For when there is no scene. show() itself says so if one can't be shown.
-    // With an address, a QR code of it is between the two. Without LV_USE_QRCODE only the words are shown.
+    // With an address, a QR code of it is between the two; the title is then where a round screen is narrow, so keep
+    // it to two short words. Without LV_USE_QRCODE only the words are shown.
     void message(const char *title, const char *text, const char *address = nullptr);
     void poll();
 

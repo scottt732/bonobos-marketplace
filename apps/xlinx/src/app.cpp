@@ -37,9 +37,12 @@ void touched(const char *gesture, const char *target)
 
 MenuFlow::Do s_do;                  // As of the last update of the flow
 
+void wake_code();
+
 // From the main screen, which may show something else than the engine has in front
 void main_touched(const char *gesture, const char *target)
 {
+    wake_code();
     if (s_do.may_touch(gesture)) {
         touched(gesture, target);
     }
@@ -47,13 +50,19 @@ void main_touched(const char *gesture, const char *target)
 
 void main_turned(int steps)
 {
+    wake_code();
     if (s_do.may_turn()) {
         bos_xlinx_turn(steps);
     }
 }
 
-// Where someone learns what xlinx needs, in the browser too
-constexpr const char *START = "https://xlinx.net/start", *START_SHORT = "xlinx.net/start";
+#if !LV_USE_QRCODE
+#error "This SDK can't draw QR codes, and the view would leave them out without a word. Name a later one in store.json"
+#endif
+
+// Where someone learns what xlinx needs. The step is about giving this device its broker
+constexpr const char *START = "https://xlinx.net/start", *START_DEVICE = "https://xlinx.net/start?step=device",
+                     *START_SHORT = "xlinx.net/start";
 
 xlinx::SceneView *s_view = nullptr;
 std::optional<xlinx::Scene> s_drawn;        // What the main screen shows
@@ -66,6 +75,43 @@ bool s_scene = false;               // There is a scene to draw, as of the last 
 bool s_dismissed = false;           // Closed or covered by hand while there was one
 uint32_t s_show_tried = 0;          // lv_tick_get() of the last refused bos_show()
 bool s_show_refused = false;
+
+// A white square that stays for hours wears an AMOLED screen, so after a while only its words are left
+constexpr uint32_t CODE_MS = 60 * 1000;
+const char *s_code_title = nullptr;         // While the main screen shows a code
+const char *s_code_address = nullptr;
+uint32_t s_code_since = 0;
+bool s_code_hidden = false;
+
+void show_code(const char *title, const char *address)
+{
+    if (s_code_title != title) {            // Not again just because something else changed
+        s_code_since = lv_tick_get();
+        s_code_hidden = false;
+    }
+    s_code_title = title;
+    s_code_address = address;
+    s_view->message(title, START_SHORT, s_code_hidden ? nullptr : address);
+}
+
+void wake_code()
+{
+    if (s_view && s_code_title) {
+        s_code_since = lv_tick_get();
+        if (s_code_hidden) {
+            s_code_hidden = false;
+            show_code(s_code_title, s_code_address);
+        }
+    }
+}
+
+void rest_code()
+{
+    if (s_code_title && !s_code_hidden && lv_tick_elaps(s_code_since) >= CODE_MS) {
+        s_code_hidden = true;
+        show_code(s_code_title, s_code_address);
+    }
+}
 
 MenuFlow s_flow;
 MenuPage *s_menu = nullptr;         // While the menu is pulled down
@@ -236,14 +282,22 @@ bool unreadable()
 void redraw(const bos_xlinx_status_t &status)
 {
     if (drawable()) {
+        s_code_title = nullptr;
         s_drawn = read_scene();
         s_view->show(*s_drawn);
         return;
     }
     s_drawn.reset();
     if (!status.device_id[0]) {
-        s_view->message("Set up xlinx", START_SHORT, START);
-    } else if (!status.connected) {
+        show_code("Set up xlinx", START_DEVICE);
+        return;
+    }
+    if (status.connected && !unreadable() && !status.bound_app_id[0] && status.scene_id[0]) {
+        show_code("Nothing open", START);
+        return;
+    }
+    s_code_title = nullptr;
+    if (!status.connected) {
         s_view->message("Not connected", status.device_id);
     } else if (unreadable()) {
         xlinx::Scene scene;
@@ -251,8 +305,6 @@ void redraw(const bos_xlinx_status_t &status)
         s_view->show(scene);
     } else if (status.bound_app_id[0]) {
         s_view->message("Nothing here", "What is open has nothing to control");
-    } else if (status.scene_id[0]) {
-        s_view->message("Get started", START_SHORT, START);
     } else {
         s_view->message("Waiting", status.device_id);
     }
@@ -273,6 +325,7 @@ void draw_main(const bos_xlinx_status_t &status, bool changed)
     if (s_do.stuck) {
         if (!s_says_stuck) {
             s_says_stuck = true;
+            s_code_title = nullptr;
             s_view->message("Menu still open", "Swipe right to go back");
         }
         s_redraw = true;                    // Once that is over
@@ -316,6 +369,7 @@ void on_close()
 {
     went_away();
     s_drawn.reset();
+    s_code_title = nullptr;
     delete s_view;                          // Frees its pictures before the screen goes
     s_view = nullptr;
 }
@@ -368,6 +422,7 @@ void on_tick()
     follow(drawable());
     if (s_view) {
         draw_main(status, changed);
+        rest_code();
         s_view->poll();
     }
     if (s_menu) {
