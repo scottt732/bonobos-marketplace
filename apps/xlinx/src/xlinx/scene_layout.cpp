@@ -88,14 +88,28 @@ static std::string clock(double seconds)
     return text;
 }
 
+/** At most three decimals. Made from whole numbers, because not every C library here can print others. */
+static std::string number(double shown)
+{
+    const double most = std::clamp(shown, -1e12, 1e12);
+    const long long all = static_cast<long long>(most * 1000 + (most < 0 ? -0.5 : 0.5)), size = all < 0 ? -all : all;
+    char made[40];
+    std::snprintf(made, sizeof made, "%s%lld.%03lld", all < 0 ? "-" : "", size / 1000, size % 1000);
+    std::string text = made;
+    text.erase(text.find_last_not_of('0') + 1);
+    if (text.back() == '.') {
+        text.pop_back();
+    }
+    return text;
+}
+
 std::string reading(const Value &value, double shown)
 {
     if (value.unit == "s") {
         return clock(shown) + " / " + clock(value.max);
     }
-    char text[32];
-    std::snprintf(text, sizeof text, "%.6g", shown);
-    return value.unit.empty() ? text : std::string(text) + " " + value.unit;
+    const std::string text = number(shown);
+    return value.unit.empty() ? text : text + " " + value.unit;
 }
 
 int permille(const Value &value, double shown)

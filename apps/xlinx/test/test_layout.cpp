@@ -65,6 +65,8 @@ static void values()
     CHECK(reading(v, 35) == "35 %" && permille(v, 35) == 350 && permille(v, 900) == 1000);
     v.unit = "";
     CHECK(reading(v, 0.5) == "0.5");
+    CHECK(reading(v, 100) == "100" && reading(v, 0) == "0" && reading(v, 0.05 * 3) == "0.15" && reading(v, 1200000) == "1200000");
+    CHECK(reading(v, -0.25) == "-0.25" && reading(v, -0.0001) == "0" && reading(v, 19.9999) == "20" && reading(v, 7.005) == "7.005");
     v.max = v.min = 7;
     CHECK(permille(v, 7) == 0);
 }
