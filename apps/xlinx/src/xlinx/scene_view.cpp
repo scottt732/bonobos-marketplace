@@ -13,7 +13,6 @@ namespace xlinx {
 namespace {
 
 constexpr uint32_t NOTICE_MS = 2500;
-constexpr uint32_t IDLE_MS = 200;
 
 lv_obj_t *plain(lv_obj_t *parent)
 {
@@ -280,6 +279,9 @@ void SceneView::tapped(lv_point_t point)
 void SceneView::only(lv_obj_t *page)
 {
     _page = page;
+    if (_idle) {
+        set_hidden(_idle, true);
+    }
     for (lv_obj_t *p : {_gallery_page, _rows_page, _panel_page, _value_page, _message_page}) {
         set_hidden(p, p != page);
     }
@@ -310,27 +312,6 @@ void SceneView::see_through()
     lv_obj_set_style_bg_opa(_screen, LV_OPA_TRANSP, 0);
 }
 
-// The logo instead of plain black. From one picture to the next only if that takes a while, or it would flicker
-void SceneView::show_idle()
-{
-    if (!_idle) {
-        return;
-    }
-    const bool empty = !_page || (_page == _gallery_page && _gallery->waiting()) || (_page == _message_page && !_coded);
-    if (!empty) {
-        _seen = lv_tick_get();
-        _begun = true;
-    }
-    const bool shown = empty && (!_begun || lv_tick_elaps(_seen) >= IDLE_MS);
-    if (shown == lv_obj_has_flag(_idle, LV_OBJ_FLAG_HIDDEN)) {
-        set_hidden(_idle, !shown);
-    }
-    const lv_opa_t black = shown ? LV_OPA_TRANSP : LV_OPA_COVER;
-    if (lv_obj_get_style_bg_opa(_gallery_page, LV_PART_MAIN) != black) {
-        lv_obj_set_style_bg_opa(_gallery_page, black, 0);
-    }
-}
-
 void SceneView::show(const Scene &scene)
 {
     if (scene.gallery) {
@@ -352,19 +333,25 @@ void SceneView::show(const Scene &scene)
                       (scene.value && scene.value->app_away);
     lv_obj_set_style_opa(_page ? _page : _gallery_page, away ? LV_OPA_40 : LV_OPA_COVER, 0);
     show_notice(scene.notice);
-    show_idle();
+}
+
+void SceneView::waiting(const char *title, const char *text)
+{
+    message(title, text);
+    if (_idle) {
+        set_hidden(_idle, false);
+    }
 }
 
 void SceneView::message(const char *title, const char *text, const char *address)
 {
     only(_message_page);
-    const bool coded = _coded = code(address);
+    const bool coded = code(address);
     lv_obj_align(_message_title, LV_ALIGN_CENTER, 0, coded ? -_side * 34 / 100 : -_side / 24);
     lv_obj_align(_message_text, LV_ALIGN_CENTER, 0, coded ? _side * 34 / 100 : _side / 14);
     lv_label_set_text(_message_title, title);
     lv_label_set_text(_message_text, text);
     lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
-    show_idle();
 }
 
 // True if the message page now has a code of this address
@@ -588,7 +575,6 @@ void SceneView::show_notice(const std::optional<Notice> &notice)
 void SceneView::poll()
 {
     _gallery->poll();
-    show_idle();
     if (_page == _panel_page && !_panel_whole) {
         const int at = lv_obj_get_scroll_y(_panel_page);
         if (at >= panel_row(_side)) {

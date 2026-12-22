@@ -298,7 +298,7 @@ void redraw(const bos_xlinx_status_t &status)
     }
     s_code_title = nullptr;
     if (!status.connected) {
-        s_view->message("Not connected", status.device_id);
+        s_view->waiting("Not connected", status.device_id);
     } else if (unreadable()) {
         xlinx::Scene scene;
         scene.unreadable = true;
@@ -306,7 +306,7 @@ void redraw(const bos_xlinx_status_t &status)
     } else if (status.bound_app_id[0]) {
         s_view->message("Nothing here", "What is open has nothing to control");
     } else {
-        s_view->message("Waiting", status.device_id);
+        s_view->waiting("Waiting", status.device_id);
     }
 }
 

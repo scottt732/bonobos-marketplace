@@ -24,7 +24,7 @@ struct Colors {
     uint32_t quiet = 0xC4C8D2;              // What matters less. Also read over a dimmed picture, so not too dark.
     uint32_t accent = 0x3D9BFF;
     uint32_t surface = 0x1C1D24;            // Under a row or a notice
-    uint32_t idle = 0x2B2D35;               // Around the black logo, while there is nothing else to see
+    uint32_t idle = 0x2B2D35;               // Around the black logo of waiting()
     uint32_t danger = 0xFF5A5F;
 };
 
@@ -59,8 +59,10 @@ public:
     // With an address, a QR code of it is between the two; the title is then where a round screen is narrow, so keep
     // it to two short words. Without LV_USE_QRCODE only the words are shown.
     void message(const char *title, const char *text, const char *address = nullptr);
+    // The same with the logo behind it: there is nothing to show yet, but it is alive
+    void waiting(const char *title, const char *text);
     void poll();
-    // For a view that is a part of something else: no background, and no logo while it waits
+    // For a view that is a part of something else: no background, and no logo
     void see_through();
 
 private:
@@ -75,7 +77,6 @@ private:
     void build_entries(const Panel &panel);
     void lay_out_panel();
     void lay_out_text();
-    void show_idle();
     void drop_idle();
     void picture(const std::string &address);
 
@@ -88,9 +89,6 @@ private:
 
     lv_obj_t *_idle;                        // The logo, behind the pages
     lv_draw_buf_t *_mark = nullptr;
-    uint32_t _seen = 0;                     // When there last was something else to see
-    bool _begun = false;                    // There was something once
-    bool _coded = false;                    // The message has a code
 
     lv_obj_t *_gallery_page, *_rows_page, *_panel_page, *_value_page, *_message_page;
     std::unique_ptr<GalleryView> _gallery;

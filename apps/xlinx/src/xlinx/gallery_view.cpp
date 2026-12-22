@@ -4,9 +4,14 @@
 #include <algorithm>
 #include <set>
 
+#include "xlinx/blurhash.hpp"
+
+extern "C" void lv_image_cache_drop(const void *src);      // lvgl.h leaves it out
+
 namespace xlinx {
 
 constexpr int TRACK = 56;                    // Degrees
+constexpr int BLUR_SIDE = 48;                // Stretched, it stays as smooth
 constexpr uint32_t TRACK_MS = 900, FADE_MS = 300;
 
 // Firmware gives its apps this one, but not the shorter lv_obj_set_style_bg_grad_...
@@ -19,6 +24,13 @@ GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t
 {
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+
+    _blur = lv_image_create(screen);
+    lv_obj_set_style_bg_color(_blur, lv_color_hex(0x22242B), 0);
+    lv_obj_set_style_bg_opa(_blur, LV_OPA_COVER, 0);
+    lv_image_set_inner_align(_blur, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_center(_blur);
+    lv_obj_add_flag(_blur, LV_OBJ_FLAG_HIDDEN);
 
     _image = lv_image_create(screen);
     lv_obj_center(_image);
@@ -70,6 +82,36 @@ GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t
 GalleryView::~GalleryView()
 {
     release_all();
+    if (_blur_pixels) {
+        lv_image_set_src(_blur, nullptr);
+        lv_image_cache_drop(_blur_pixels);
+        lv_draw_buf_destroy(_blur_pixels);
+    }
+}
+
+// Its shape at least, and its colors if they are known
+void GalleryView::set_preview(const Preview &preview)
+{
+    if (_center || preview.width <= 0 || preview.height <= 0) {
+        lv_obj_add_flag(_blur, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    const int64_t w = preview.width, h = preview.height, longer = std::max(w, h);
+    lv_obj_set_size(_blur, std::max<int32_t>(1, w * _side / longer), std::max<int32_t>(1, h * _side / longer));
+    if (preview.blurhash != _blurhash) {
+        _blurhash = preview.blurhash;
+        if (!_blur_pixels) {
+            _blur_pixels = lv_draw_buf_create(BLUR_SIDE, BLUR_SIDE, LV_COLOR_FORMAT_XRGB8888, 0);
+        }
+        const bool drawn = _blur_pixels && draw_blurhash(_blurhash, reinterpret_cast<uint32_t *>(_blur_pixels->data), BLUR_SIDE,
+                                                         BLUR_SIDE, static_cast<int>(_blur_pixels->header.stride / 4));
+        lv_image_set_src(_blur, nullptr);
+        if (drawn) {
+            lv_image_cache_drop(_blur_pixels);
+            lv_image_set_src(_blur, _blur_pixels);
+        }
+    }
+    lv_obj_remove_flag(_blur, LV_OBJ_FLAG_HIDDEN);
 }
 
 void GalleryView::set_center(void *picture)
@@ -77,6 +119,9 @@ void GalleryView::set_center(void *picture)
     _center = picture;
     const lv_image_dsc_t *image = picture ? _pictures.ready(picture) : nullptr;
     lv_image_set_src(_image, image);
+    if (image) {
+        lv_obj_add_flag(_blur, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 // Two lines at most, with the shade as high as they need
@@ -164,6 +209,7 @@ void GalleryView::show(const Gallery &gallery, int shown)
         }
     }
     set_title(center ? center->label.c_str() : "");
+    set_preview(center && !center->image.empty() ? center->preview : Preview{});
     poll();
 }
 

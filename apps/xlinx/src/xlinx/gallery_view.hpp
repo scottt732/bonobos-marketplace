@@ -26,17 +26,19 @@ public:
 
     void show(const Gallery &gallery, int shown);
     void poll();
-    // Nothing but black where the picture belongs
-    bool waiting() const { return !_center; }
 
 private:
     void release_all();
     void set_center(void *picture);
+    void set_preview(const Preview &preview);
     void set_title(const char *text);
 
     Pictures _pictures;
     int _side;
     lv_obj_t *_image;
+    lv_obj_t *_blur;                         // Behind the picture until it is there, as large as it will be
+    lv_draw_buf_t *_blur_pixels = nullptr;
+    std::string _blurhash;                   // What is in them
     lv_obj_t *_shade;
     lv_obj_t *_title;
     lv_obj_t *_track;                        // Where one is, at the right edge while turning
