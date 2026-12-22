@@ -1,0 +1,48 @@
+// sdks/esp-idf/xlinx/xlinx_lvgl/include/xlinx/gallery_view.hpp
+#pragma once
+
+#include <map>
+#include <string>
+#include "lvgl.h"
+#include "xlinx/gallery_layout.hpp"
+
+namespace xlinx {
+
+// How the view gets pictures; on the knob, knob_picture_*
+struct Pictures {
+    void *(*load)(const char *address, int side);  // side: the screen's, which bounds the picture
+    const lv_image_dsc_t *(*ready)(void *picture);   // NULL while waiting or failed
+    bool (*failed)(void *picture);
+    void (*release)(void *picture);
+};
+
+// The gallery scene on a round screen. Call every function on the LVGL task.
+class GalleryView {
+public:
+    GalleryView(lv_obj_t *screen, Pictures pictures, int side);
+    ~GalleryView();
+    GalleryView(const GalleryView &) = delete;
+    GalleryView &operator=(const GalleryView &) = delete;
+
+    void show(const Gallery &gallery, int shown);
+    void poll();
+
+private:
+    void release_all();
+    void set_center(void *picture);
+
+    Pictures _pictures;
+    int _side;
+    lv_obj_t *_image;
+    lv_obj_t *_title;
+    lv_obj_t *_track;                        // Where one is, at the right edge while turning
+    int _shown = -1;
+    std::string _about;
+    uint32_t _turned = 0;
+    lv_obj_t *_away;
+    std::map<std::string, void *> _loaded;   // By picture address
+    std::string _center_address;
+    void *_center = nullptr;
+};
+
+} // namespace xlinx

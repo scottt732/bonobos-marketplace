@@ -1,0 +1,82 @@
+// sdks/esp-idf/xlinx/xlinx_lvgl/src/scene_layout.cpp
+#include "xlinx/scene_layout.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace xlinx {
+
+static constexpr int MIDDLE = 84, OTHER = 62;   // Row heights on a screen of 466
+
+std::vector<WheelRow> wheel(const Rows &rows, int shown)
+{
+    std::vector<WheelRow> out;
+    const int count = static_cast<int>(rows.items.size());
+    for (int offset = -ROWS_EACH_SIDE; offset <= ROWS_EACH_SIDE; ++offset) {
+        const int index = shown + offset;
+        const int at = index - rows.window_start;
+        std::string label;
+        if (count > 0 && index >= 0 && (index <= rows.last_index() || (rows.total < 0 && rows.more))) {
+            label = at >= 0 && at < count ? rows.items[static_cast<size_t>(at)].label : "...";
+        }
+        out.push_back({offset, label});
+    }
+    return out;
+}
+
+int row_y(int offset, int side)
+{
+    if (offset == 0) {
+        return 0;
+    }
+    const int size = (MIDDLE + OTHER) / 2 + (std::abs(offset) - 1) * OTHER;
+    return (offset < 0 ? -size : size) * side / 466;
+}
+
+std::optional<int> row_at(int y, int side)
+{
+    const int from_middle = y - side / 2;
+    const int away = std::abs(from_middle) * 466 / side - MIDDLE / 2;
+    if (away < 0) {
+        return 0;
+    }
+    const int offset = away / OTHER + 1;
+    if (offset > ROWS_EACH_SIDE) {
+        return std::nullopt;
+    }
+    return from_middle < 0 ? -offset : offset;
+}
+
+static std::string clock(double seconds)
+{
+    const long long s = static_cast<long long>(std::clamp(seconds, 0.0, 359999.0));
+    char text[64];
+    if (s >= 3600) {
+        std::snprintf(text, sizeof text, "%lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60);
+    } else {
+        std::snprintf(text, sizeof text, "%lld:%02lld", s / 60, s % 60);
+    }
+    return text;
+}
+
+std::string reading(const Value &value, double shown)
+{
+    if (value.unit == "s") {
+        return clock(shown) + " / " + clock(value.max);
+    }
+    char text[32];
+    std::snprintf(text, sizeof text, "%.6g", shown);
+    return value.unit.empty() ? text : std::string(text) + " " + value.unit;
+}
+
+int permille(const Value &value, double shown)
+{
+    if (value.max <= value.min) {
+        return 0;
+    }
+    return static_cast<int>(std::lround(std::clamp((shown - value.min) / (value.max - value.min), 0.0, 1.0) * 1000));
+}
+
+} // namespace xlinx

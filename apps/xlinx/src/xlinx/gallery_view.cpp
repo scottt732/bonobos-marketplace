@@ -1,0 +1,148 @@
+// sdks/esp-idf/xlinx/xlinx_lvgl/src/gallery_view.cpp
+#include "xlinx/gallery_view.hpp"
+
+#include <set>
+
+namespace xlinx {
+
+constexpr int TRACK = 56;                    // Degrees
+constexpr uint32_t TRACK_MS = 900, FADE_MS = 300;
+
+GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side) : _pictures(pictures), _side(side)
+{
+    lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+
+    _image = lv_image_create(screen);
+    lv_obj_center(_image);
+    // Contain, not cover: the image proxy bounds the longer side, so the whole picture shows
+    lv_image_set_inner_align(_image, LV_IMAGE_ALIGN_CONTAIN);
+    lv_obj_set_size(_image, side, side);
+
+    _title = lv_label_create(screen);
+    lv_obj_set_width(_title, side * 2 / 3);
+    lv_label_set_long_mode(_title, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(_title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(_title, lv_color_white(), 0);
+    lv_obj_align(_title, LV_ALIGN_BOTTOM_MID, 0, -side / 9);
+
+    _track = lv_arc_create(screen);
+    lv_obj_remove_style(_track, nullptr, LV_PART_KNOB);
+    lv_obj_remove_flag(_track, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(_track, side - side / 23, side - side / 23);
+    lv_obj_center(_track);
+    lv_arc_set_bg_angles(_track, 360 - TRACK / 2, TRACK / 2);
+    for (auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+        lv_obj_set_style_arc_width(_track, side / 58, part);
+        lv_obj_set_style_arc_color(_track, lv_color_white(), part);
+        lv_obj_set_style_arc_opa(_track, part == LV_PART_MAIN ? LV_OPA_20 : LV_OPA_90, part);
+    }
+    lv_obj_add_flag(_track, LV_OBJ_FLAG_HIDDEN);
+
+    _away = lv_label_create(screen);
+    lv_label_set_text(_away, "Away");
+    lv_obj_set_style_text_color(_away, lv_color_white(), 0);
+    lv_obj_center(_away);
+    lv_obj_add_flag(_away, LV_OBJ_FLAG_HIDDEN);
+}
+
+GalleryView::~GalleryView()
+{
+    release_all();
+}
+
+void GalleryView::set_center(void *picture)
+{
+    _center = picture;
+    const lv_image_dsc_t *image = picture ? _pictures.ready(picture) : nullptr;
+    lv_image_set_src(_image, image);
+}
+
+void GalleryView::release_all()
+{
+    set_center(nullptr);                     // The image must stop showing a picture before it is freed
+    for (auto &[address, picture] : _loaded) {
+        _pictures.release(picture);
+    }
+    _loaded.clear();
+    _center_address.clear();
+}
+
+void GalleryView::show(const Gallery &gallery, int shown)
+{
+    const Layout l = layout(gallery, shown);
+    const bool turned = _about == gallery.affordance && _shown >= 0 && shown != _shown;
+    _about = gallery.affordance;
+    _shown = shown;
+    const std::optional<Place> at = place(gallery, shown);
+    if (at) {
+        const int start = 360 - TRACK / 2 + static_cast<int>(at->at * TRACK);
+        lv_arc_set_angles(_track, start % 360, (start + static_cast<int>(at->size * TRACK)) % 360);
+    }
+    if (turned && at) {
+        _turned = lv_tick_get();
+        lv_obj_set_style_opa(_track, LV_OPA_COVER, 0);
+        lv_obj_remove_flag(_track, LV_OBJ_FLAG_HIDDEN);
+    } else if (!at) {
+        lv_obj_add_flag(_track, LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_obj_set_style_image_opa(_image, gallery.app_away || gallery.loading ? LV_OPA_40 : LV_OPA_COVER, 0);
+    lv_label_set_text(_away, gallery.app_away ? "Away" : "Loading...");
+    if (gallery.app_away || gallery.loading) {
+        lv_obj_remove_flag(_away, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(_away, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    std::set<std::string> wanted;
+    for (int i : l.keep) {
+        if (!gallery.items[i].image.empty()) {
+            wanted.insert(gallery.items[i].image);
+        }
+    }
+    const GalleryItem *center = l.center >= 0 ? &gallery.items[l.center] : nullptr;
+    const std::string center_address = center ? center->image : "";
+    if (center_address != _center_address) {
+        set_center(nullptr);
+        _center_address = center_address;
+    }
+    for (auto it = _loaded.begin(); it != _loaded.end();) {
+        if (wanted.count(it->first) == 0) {
+            _pictures.release(it->second);
+            it = _loaded.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (int i : l.keep) {                   // Nearest first, so the center starts loading first
+        const std::string &address = gallery.items[i].image;
+        if (!address.empty() && _loaded.count(address) == 0) {
+            if (void *picture = _pictures.load(address.c_str(), _side)) {
+                _loaded[address] = picture;
+            }
+        }
+    }
+    lv_label_set_text(_title, center ? center->label.c_str() : "");
+    poll();
+}
+
+void GalleryView::poll()
+{
+    if (!lv_obj_has_flag(_track, LV_OBJ_FLAG_HIDDEN)) {
+        const uint32_t since = lv_tick_elaps(_turned);
+        if (since >= TRACK_MS + FADE_MS) {
+            lv_obj_add_flag(_track, LV_OBJ_FLAG_HIDDEN);
+        } else if (since > TRACK_MS) {
+            lv_obj_set_style_opa(_track, static_cast<lv_opa_t>(LV_OPA_COVER * (TRACK_MS + FADE_MS - since) / FADE_MS), 0);
+        }
+    }
+    if (_center_address.empty()) {
+        return;
+    }
+    auto it = _loaded.find(_center_address);
+    if (it != _loaded.end() && _center != it->second && _pictures.ready(it->second)) {
+        set_center(it->second);
+    }
+}
+
+} // namespace xlinx

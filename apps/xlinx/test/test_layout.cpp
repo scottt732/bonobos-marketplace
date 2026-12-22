@@ -1,0 +1,97 @@
+// sdks/esp-idf/xlinx/xlinx_lvgl/test/test_layout.cpp
+#include <cstdio>
+#include "xlinx/gallery_layout.hpp"
+#include "xlinx/scene_layout.hpp"
+
+static int failures = 0;
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); ++failures; } } while (0)
+
+using namespace xlinx;
+
+static Gallery gallery(int window_start, int count, int total)
+{
+    Gallery g;
+    g.window_start = window_start;
+    g.total = total;
+    for (int i = 0; i < count; ++i) {
+        g.items.push_back({"e" + std::to_string(window_start + i), "", ""});
+    }
+    return g;
+}
+
+static std::vector<std::string> labels(const Rows &rows, int shown)
+{
+    std::vector<std::string> out;
+    for (const WheelRow &row : wheel(rows, shown)) {
+        out.push_back(row.label);
+    }
+    return out;
+}
+
+static void lists()
+{
+    Rows r;
+    r.items = {{"a", "A"}, {"b", "B"}, {"c", "C"}, {"d", "D"}};
+    using V = std::vector<std::string>;
+    CHECK((labels(r, 0) == V{"", "", "A", "B", "C"}));
+    CHECK((labels(r, 3) == V{"B", "C", "D", "", ""}));
+    r.window_start = 10;
+    r.total = 20;
+    CHECK((labels(r, 13) == V{"B", "C", "D", "...", "..."}));
+    CHECK((labels(r, 10) == V{"...", "...", "A", "B", "C"}));
+    r.total = -1;
+    CHECK((labels(r, 13) == V{"B", "C", "D", "", ""}));
+    r.more = true;
+    CHECK((labels(r, 13) == V{"B", "C", "D", "...", "..."}));
+    CHECK((labels(Rows{}, 0) == V{"", "", "", "", ""}));
+
+    for (int offset = -ROWS_EACH_SIDE; offset <= ROWS_EACH_SIDE; ++offset) {
+        CHECK(row_at(233 + row_y(offset, 466), 466) == offset);     // a tap on what is drawn there
+    }
+    CHECK(!row_at(0, 466) && !row_at(465, 466));     // a tap on the prompt chooses nothing
+}
+
+static void values()
+{
+    Value v;
+    v.max = 600;
+    v.unit = "s";
+    CHECK(reading(v, 65) == "1:05 / 10:00");
+    v.max = 3723;
+    CHECK(reading(v, 0) == "0:00 / 1:02:03" && reading(v, 3723) == "1:02:03 / 1:02:03");
+    CHECK(reading(v, -5) == "0:00 / 1:02:03");
+    v.unit = "%";
+    v.max = 100;
+    CHECK(reading(v, 35) == "35 %" && permille(v, 35) == 350 && permille(v, 900) == 1000);
+    v.unit = "";
+    CHECK(reading(v, 0.5) == "0.5");
+    v.max = v.min = 7;
+    CHECK(permille(v, 7) == 0);
+}
+
+int main()
+{
+    lists();
+    values();
+    Layout l = layout(gallery(10, 15, 240), 13);
+    CHECK(l.center == 3);
+    CHECK((l.keep == std::vector<int>{3, 2, 4, 1, 5}));
+
+    l = layout(gallery(10, 15, 240), 10);       // first in the window
+    CHECK(l.center == 0 && (l.keep == std::vector<int>{0, 1, 2}));
+
+    l = layout(gallery(10, 15, 240), 40);       // ahead of the window: wait for the next scene
+    CHECK(l.center == -1 && l.keep.empty());
+
+    l = layout(gallery(0, 3, -1), 2);
+    CHECK(l.center == 2);
+
+    l = layout(gallery(0, 0, 0), 0);
+    CHECK(l.center == -1);
+
+    if (failures) {
+        return 1;
+    }
+    std::puts("layout: ok");
+    return 0;
+}

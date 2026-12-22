@@ -1,0 +1,448 @@
+// sdks/esp-idf/xlinx/xlinx_lvgl/src/scene_view.cpp
+#include "xlinx/scene_view.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <optional>
+
+namespace xlinx {
+namespace {
+
+constexpr uint32_t TEXT = 0xFFFFFF, HINT = 0x8E929E, ACCENT = 0x3D9BFF, CARD = 0x1C1D24, DANGER = 0xFF5A5F;
+constexpr uint32_t NOTICE_MS = 2500;
+
+lv_obj_t *plain(lv_obj_t *parent)
+{
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_remove_style_all(obj);
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    return obj;
+}
+
+lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, int width)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    if (font) {
+        lv_obj_set_style_text_font(l, font, 0);
+    }
+    lv_obj_set_width(l, width);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_label_set_text(l, "");
+    return l;
+}
+
+// LONG_DOT cuts at the object's height, so give it one
+void lines(lv_obj_t *l, int count)
+{
+    lv_obj_set_height(l, count * lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN)));
+}
+
+void set_hidden(lv_obj_t *obj, bool hidden)
+{
+    if (hidden) {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+} // namespace
+
+SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side)
+    : _screen(screen), _pictures(pictures), _fonts(fonts), _input(input), _side(side)
+{
+    lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    lv_obj_t **pages[] = {&_gallery_page, &_rows_page, &_panel_page, &_value_page, &_message_page};
+    for (lv_obj_t **page : pages) {
+        *page = plain(screen);
+        lv_obj_set_size(*page, side, side);
+        lv_obj_add_flag(*page, LV_OBJ_FLAG_HIDDEN);
+    }
+    _gallery = std::make_unique<GalleryView>(_gallery_page, pictures, side);
+
+    // A list: the selected row is in the middle, on a band
+    _band = plain(_rows_page);
+    lv_obj_set_size(_band, side - side / 10, 2 * (row_y(1, side) - row_y(2, side) / 4) - side / 40);
+    lv_obj_set_style_bg_color(_band, lv_color_hex(CARD), 0);
+    lv_obj_set_style_bg_opa(_band, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(_band, LV_RADIUS_CIRCLE, 0);
+    lv_obj_center(_band);
+    _prompt = label(_rows_page, fonts.small, ACCENT, side / 2);
+    lines(_prompt, 1);
+    lv_obj_align(_prompt, LV_ALIGN_TOP_MID, 0, side / 14);
+    for (int i = 0; i < 2 * ROWS_EACH_SIDE + 1; ++i) {
+        const int offset = i - ROWS_EACH_SIDE, away = std::abs(offset);
+        const int width = away == 0 ? side * 4 / 5 : away == 1 ? side * 7 / 10 : side / 2;
+        _rows[i] = label(_rows_page, away == 0 ? fonts.large : away == 1 ? fonts.normal : fonts.small, away ? HINT : TEXT, width);
+        lines(_rows[i], 1);
+        lv_obj_align(_rows[i], LV_ALIGN_CENTER, 0, row_y(offset, side));
+    }
+    _empty = label(_rows_page, fonts.normal, HINT, side * 2 / 3);
+    lines(_empty, 1);
+    lv_obj_center(_empty);
+
+    // The panel: a column to scroll
+    lv_obj_add_flag(_panel_page, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(_panel_page, LV_OBJ_FLAG_CLICKABLE);    // Else a finger can't scroll it
+    lv_obj_add_flag(_panel_page, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_scroll_dir(_panel_page, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(_panel_page, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_flex_flow(_panel_page, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(_panel_page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(_panel_page, side / 46, 0);
+    _panel_title = label(_panel_page, fonts.normal, TEXT, side * 3 / 5);
+    _panel_text = label(_panel_page, fonts.small, HINT, side * 3 / 4);
+    lv_label_set_long_mode(_panel_text, LV_LABEL_LONG_WRAP);
+
+    // A value: an arc around the edge over the dimmed picture
+    _backdrop = lv_image_create(_value_page);
+    lv_obj_set_size(_backdrop, side, side);
+    lv_image_set_inner_align(_backdrop, LV_IMAGE_ALIGN_CONTAIN);
+    lv_obj_set_style_image_opa(_backdrop, LV_OPA_40, 0);
+    lv_obj_center(_backdrop);
+    _arc = lv_arc_create(_value_page);
+    lv_obj_remove_style(_arc, nullptr, LV_PART_KNOB);
+    lv_obj_remove_flag(_arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(_arc, side - side / 23, side - side / 23);
+    lv_obj_center(_arc);
+    lv_arc_set_rotation(_arc, 135);
+    lv_arc_set_bg_angles(_arc, 0, 270);
+    lv_arc_set_range(_arc, 0, 1000);
+    for (auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+        lv_obj_set_style_arc_width(_arc, side / 33, part);
+        lv_obj_set_style_arc_color(_arc, lv_color_hex(part == LV_PART_MAIN ? 0x2A2C36 : ACCENT), part);
+    }
+    _value_title = label(_value_page, fonts.normal, TEXT, side * 2 / 3);
+    _reading = label(_value_page, fonts.large, TEXT, side * 3 / 4);
+    lines(_reading, 1);
+    lv_obj_align(_value_title, LV_ALIGN_CENTER, 0, -side / 8);
+    lv_obj_align(_reading, LV_ALIGN_CENTER, 0, side / 12);
+
+    _message_title = label(_message_page, fonts.normal, TEXT, side * 3 / 4);
+    lines(_message_title, 1);
+    lv_obj_align(_message_title, LV_ALIGN_CENTER, 0, -side / 24);
+    _message_text = label(_message_page, fonts.small, HINT, side * 2 / 3);
+    lines(_message_text, 2);
+    lv_obj_align(_message_text, LV_ALIGN_CENTER, 0, side / 14);
+
+    _notice = plain(screen);
+    lv_obj_set_size(_notice, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(_notice, lv_color_hex(CARD), 0);
+    lv_obj_set_style_bg_opa(_notice, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(_notice, 2, 0);
+    lv_obj_set_style_radius(_notice, side / 16, 0);
+    lv_obj_set_style_pad_left(_notice, side / 20, 0);
+    lv_obj_set_style_pad_right(_notice, side / 20, 0);
+    lv_obj_set_style_pad_top(_notice, side / 40, 0);
+    lv_obj_set_style_pad_bottom(_notice, side / 40, 0);
+    lv_obj_align(_notice, LV_ALIGN_BOTTOM_MID, 0, -side * 2 / 9);  // Above a gallery's title
+    _notice_text = label(_notice, fonts.small, TEXT, LV_SIZE_CONTENT);
+    lv_label_set_long_mode(_notice_text, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_max_width(_notice_text, side * 3 / 5, 0);
+    lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(screen, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(screen, on_event, LV_EVENT_ALL, this);
+}
+
+SceneView::~SceneView()
+{
+    lv_obj_remove_event_cb_with_user_data(_screen, on_event, this);
+    picture("");
+}
+
+// --- touches -----------------------------------------------------------------------------------------
+
+void SceneView::on_event(lv_event_t *event)
+{
+    auto *self = static_cast<SceneView *>(lv_event_get_user_data(event));
+    const lv_event_code_t code = lv_event_get_code(event);
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev) {
+        return;
+    }
+    if (code == LV_EVENT_SHORT_CLICKED) {
+        lv_point_t point = {};
+        lv_indev_get_point(indev, &point);
+        self->tapped(point);
+    } else if (code == LV_EVENT_LONG_PRESSED) {
+        self->_input.gesture("long_press", "");
+        lv_indev_wait_release(indev);       // Moving on afterwards is not also a swipe
+    } else if (code == LV_EVENT_GESTURE) {
+        const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+        const bool upright = dir == LV_DIR_TOP || dir == LV_DIR_BOTTOM;
+        lv_indev_wait_release(indev);       // A swipe is not also a tap
+        if (upright && self->_page == self->_panel_page) {
+            return;                         // That was meant to scroll, but there is nothing more to see
+        }
+        const char *name = dir == LV_DIR_RIGHT ? "swipe_right" : dir == LV_DIR_LEFT ? "swipe_left"
+                         : dir == LV_DIR_TOP ? "swipe_up" : dir == LV_DIR_BOTTOM ? "swipe_down" : nullptr;
+        if (name) {
+            self->_input.gesture(name, "");
+        }
+    }
+}
+
+void SceneView::tapped(lv_point_t point)
+{
+    if (_page == _rows_page) {
+        // Only the row in the middle is chosen; a tap on another brings it there
+        lv_area_t at;                       // The view may be a part of the screen, such as a menu's page
+        lv_obj_get_coords(_screen, &at);
+        const std::optional<int> offset = row_at(point.y - at.y1, _side);
+        if (!offset) {
+            return;
+        }
+        if (*offset == 0) {
+            if (_can_choose) {
+                _input.gesture("tap", "");
+            }
+        } else if (lv_label_get_text(_rows[*offset + ROWS_EACH_SIDE])[0]) {
+            _input.turn(*offset);
+        }
+        return;
+    }
+    if (_page == _panel_page) {
+        lv_area_t around = {LV_COORD_MAX, LV_COORD_MAX, LV_COORD_MIN, LV_COORD_MIN};
+        for (const Entry &e : _entries) {
+            lv_area_t area;
+            lv_obj_get_coords(e.row, &area);
+            around = {std::min(around.x1, area.x1), std::min(around.y1, area.y1), std::max(around.x2, area.x2),
+                      std::max(around.y2, area.y2)};
+            if (point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 && point.y <= area.y2) {
+                if (e.is.enabled) {
+                    _input.gesture("tap", e.is.id.c_str());
+                }
+                return;
+            }
+        }
+        // Between two entries is a near miss. Closing there would put the next tap on the page behind.
+        if (point.x >= around.x1 && point.x <= around.x2 && point.y >= around.y1 && point.y <= around.y2) {
+            return;
+        }
+    }
+    _input.gesture("tap", "");
+}
+
+// --- scenes --------------------------------------------------------------------------------------------
+
+void SceneView::only(lv_obj_t *page)
+{
+    _page = page;
+    for (lv_obj_t *p : {_gallery_page, _rows_page, _panel_page, _value_page, _message_page}) {
+        set_hidden(p, p != page);
+    }
+    if (page != _panel_page) {
+        _panel_about.clear();               // Opened again, it starts at the top
+    }
+    if (page != _value_page) {
+        picture("");
+    }
+}
+
+void SceneView::show(const Scene &scene)
+{
+    if (scene.gallery) {
+        only(_gallery_page);
+        _gallery->show(*scene.gallery, scene.shown);
+    } else if (scene.rows) {
+        only(_rows_page);
+        show_rows(*scene.rows, scene.shown);
+    } else if (scene.panel) {
+        only(_panel_page);
+        show_panel(*scene.panel, scene.shown);
+    } else if (scene.value) {
+        only(_value_page);
+        show_value(*scene.value, scene.shown_value);
+    }
+    const bool away = (scene.rows && scene.rows->app_away) || (scene.panel && scene.panel->app_away) ||
+                      (scene.value && scene.value->app_away);
+    lv_obj_set_style_opa(_page ? _page : _gallery_page, away ? LV_OPA_40 : LV_OPA_COVER, 0);
+    show_notice(scene.notice);
+}
+
+void SceneView::message(const char *title, const char *text)
+{
+    only(_message_page);
+    lv_label_set_text(_message_title, title);
+    lv_label_set_text(_message_text, text);
+    lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
+}
+
+void SceneView::show_rows(const Rows &rows, int shown)
+{
+    lv_label_set_text(_prompt, rows.prompt.c_str());
+    const bool empty = rows.items.empty() || rows.loading;
+    _can_choose = !empty;
+    set_hidden(_empty, !empty);
+    set_hidden(_band, empty);
+    lv_label_set_text(_empty, rows.loading ? "Loading..." : "Nothing here");
+    const std::vector<WheelRow> visible = wheel(rows, shown);
+    for (size_t i = 0; i < visible.size(); ++i) {
+        lv_label_set_text(_rows[i], empty ? "" : visible[i].label.c_str());
+    }
+}
+
+void SceneView::build_entries(const Panel &panel)
+{
+    for (const Entry &e : _entries) {
+        lv_obj_delete(e.row);
+    }
+    _entries.clear();
+    for (const PanelEntry &is : panel.entries) {
+        Entry e;
+        e.is = is;
+        e.row = plain(_panel_page);
+        lv_obj_set_size(e.row, _side * 3 / 4, _side / 7);
+        lv_obj_set_style_bg_opa(e.row, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(e.row, LV_RADIUS_CIRCLE, 0);
+        e.label = label(e.row, _fonts.normal, TEXT, _side / 2);
+        lines(e.label, 1);
+        lv_obj_center(e.label);
+        e.dot = plain(e.row);
+        lv_obj_set_size(e.dot, _side / 26, _side / 26);
+        lv_obj_set_style_radius(e.dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(e.dot, 2, 0);
+        lv_obj_align(e.dot, LV_ALIGN_RIGHT_MID, -_side / 20, 0);
+        _entries.push_back(e);
+    }
+}
+
+// The title gets one line or two. What is short stands in the middle; what isn't starts near the top, and
+// its last entry can come up from the narrow part of the glass.
+void SceneView::lay_out_panel()
+{
+    lv_label_set_long_mode(_panel_title, LV_LABEL_LONG_WRAP);
+    lv_obj_set_height(_panel_title, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_top(_panel_page, _side / 8, 0);
+    lv_obj_set_style_pad_bottom(_panel_page, 0, 0);
+    lv_obj_update_layout(_panel_page);
+    if (lv_obj_get_height(_panel_title) > 2 * lv_font_get_line_height(lv_obj_get_style_text_font(_panel_title, LV_PART_MAIN))) {
+        lv_label_set_long_mode(_panel_title, LV_LABEL_LONG_DOT);
+        lines(_panel_title, 2);
+        lv_obj_update_layout(_panel_page);
+    }
+    int top = 0, bottom = 0;
+    bool any = false;
+    const auto measure = [&](lv_obj_t *obj) {
+        if (!lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) {
+            lv_area_t area;
+            lv_obj_get_coords(obj, &area);
+            top = any ? top : area.y1;
+            bottom = area.y2;
+            any = true;
+        }
+    };
+    measure(_panel_title);
+    measure(_panel_text);
+    for (const Entry &e : _entries) {
+        measure(e.row);
+    }
+    const int height = bottom - top;
+    const bool fits = height <= _side * 3 / 4;
+    lv_obj_set_style_pad_top(_panel_page, fits ? (_side - height) / 2 : _side / 8, 0);
+    lv_obj_set_style_pad_bottom(_panel_page, fits ? 0 : _side / 4, 0);
+    lv_obj_update_layout(_panel_page);
+}
+
+void SceneView::show_panel(const Panel &panel, int shown)
+{
+    set_hidden(_panel_title, panel.title.empty());
+    set_hidden(_panel_text, panel.text.empty());
+    lv_label_set_text(_panel_title, panel.title.c_str());
+    lv_label_set_text(_panel_text, panel.text.c_str());
+
+    bool same = panel.entries.size() == _entries.size();
+    for (size_t i = 0; same && i < _entries.size(); ++i) {
+        same = _entries[i].is.id == panel.entries[i].id;
+    }
+    if (!same) {
+        build_entries(panel);
+    }
+    for (size_t i = 0; i < _entries.size(); ++i) {
+        Entry &e = _entries[i];
+        e.is = panel.entries[i];
+        const bool on = e.is.on.value_or(false);
+        lv_label_set_text(e.label, e.is.label.c_str());
+        lv_obj_set_style_bg_color(e.row, lv_color_hex(static_cast<int>(i) == shown ? ACCENT : CARD), 0);
+        lv_obj_set_style_opa(e.row, e.is.enabled ? LV_OPA_COVER : LV_OPA_40, 0);
+        set_hidden(e.dot, !e.is.on);
+        lv_obj_set_style_border_color(e.dot, lv_color_hex(on ? ACCENT : HINT), 0);
+        lv_obj_set_style_bg_color(e.dot, lv_color_hex(ACCENT), 0);
+        lv_obj_set_style_bg_opa(e.dot, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    }
+    const std::string about = panel.title + "\n" + panel.text;
+    if (about != _panel_about || !same) {
+        lay_out_panel();
+    }
+    if (about != _panel_about) {
+        _panel_about = about;
+        lv_obj_scroll_to_y(_panel_page, 0, LV_ANIM_OFF);
+    }
+    if (shown >= 0 && static_cast<size_t>(shown) < _entries.size()) {
+        lv_obj_update_layout(_panel_page);
+        lv_obj_scroll_to_view(_entries[static_cast<size_t>(shown)].row, LV_ANIM_OFF);
+    }
+}
+
+void SceneView::show_value(const Value &value, double shown)
+{
+    picture(value.image);
+    lv_label_set_text(_value_title, value.title.c_str());
+    lines(_value_title, 2);
+    lv_label_set_text(_reading, reading(value, shown).c_str());
+    lv_arc_set_value(_arc, permille(value, shown));
+}
+
+// The picture behind a value; "" for none
+void SceneView::picture(const std::string &address)
+{
+    if (address == _backdrop_address) {
+        return;
+    }
+    lv_image_set_src(_backdrop, nullptr);   // Before the picture is freed
+    _backdrop_shown = false;
+    if (_backdrop_picture) {
+        _pictures.release(_backdrop_picture);
+        _backdrop_picture = nullptr;
+    }
+    _backdrop_address = address;
+    if (!address.empty()) {
+        _backdrop_picture = _pictures.load(address.c_str(), _side);
+    }
+    poll();
+}
+
+void SceneView::show_notice(const std::optional<Notice> &notice)
+{
+    if (!notice || notice->id == _noticed) {
+        return;
+    }
+    _noticed = notice->id;
+    _notice_since = lv_tick_get();
+    lv_label_set_text(_notice_text, notice->text.c_str());
+    lv_obj_set_style_border_color(_notice, lv_color_hex(notice->ok ? ACCENT : DANGER), 0);
+    lv_obj_remove_flag(_notice, LV_OBJ_FLAG_HIDDEN);
+}
+
+void SceneView::poll()
+{
+    _gallery->poll();
+    if (_backdrop_picture && !_backdrop_shown) {
+        if (const lv_image_dsc_t *ready = _pictures.ready(_backdrop_picture)) {
+            _backdrop_shown = true;
+            lv_image_set_src(_backdrop, ready);
+        }
+    }
+    if (!lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN) && lv_tick_elaps(_notice_since) >= NOTICE_MS) {
+        lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+} // namespace xlinx

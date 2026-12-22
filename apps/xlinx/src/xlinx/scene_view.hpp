@@ -1,0 +1,97 @@
+// sdks/esp-idf/xlinx/xlinx_lvgl/include/xlinx/scene_view.hpp
+#pragma once
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+#include "lvgl.h"
+#include "xlinx/gallery_view.hpp"
+#include "xlinx/scene_layout.hpp"
+
+namespace xlinx {
+
+// The fonts to draw with. NULL: the theme's.
+struct Fonts {
+    const lv_font_t *small = nullptr;       // About 18
+    const lv_font_t *normal = nullptr;      // About 24
+    const lv_font_t *large = nullptr;       // About 34
+};
+
+// What a person did, for the engine
+struct Input {
+    void (*turn)(int steps);
+    void (*gesture)(const char *name, const char *target);  // target may be ""
+};
+
+// A whole scene: one of these, what is selected, and perhaps something to say
+struct Scene {
+    std::optional<Gallery> gallery;
+    std::optional<Rows> rows;
+    std::optional<Panel> panel;
+    std::optional<Value> value;
+    std::optional<Notice> notice;
+    int shown = -1;
+    double shown_value = 0;
+};
+
+// Draws any scene on a round screen, and turns touches on it into input. Call everything on the LVGL task.
+class SceneView {
+public:
+    SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side);
+    ~SceneView();
+    SceneView(const SceneView &) = delete;
+    SceneView &operator=(const SceneView &) = delete;
+
+    void show(const Scene &scene);
+    // For when there is no scene
+    void message(const char *title, const char *text);
+    void poll();
+
+private:
+    static void on_event(lv_event_t *event);
+    void tapped(lv_point_t point);
+    void only(lv_obj_t *page);
+    void show_rows(const Rows &rows, int shown);
+    void show_panel(const Panel &panel, int shown);
+    void show_value(const Value &value, double shown);
+    void show_notice(const std::optional<Notice> &notice);
+    void build_entries(const Panel &panel);
+    void lay_out_panel();
+    void picture(const std::string &address);
+
+    lv_obj_t *_screen;
+    Pictures _pictures;
+    Fonts _fonts;
+    Input _input;
+    int _side;
+
+    lv_obj_t *_gallery_page, *_rows_page, *_panel_page, *_value_page, *_message_page;
+    std::unique_ptr<GalleryView> _gallery;
+
+    lv_obj_t *_prompt, *_band, *_empty;
+    lv_obj_t *_rows[2 * ROWS_EACH_SIDE + 1];
+    bool _can_choose = false;               // There is a row in the middle
+
+    lv_obj_t *_panel_title, *_panel_text;
+    struct Entry {
+        lv_obj_t *row, *label, *dot;
+        PanelEntry is;
+    };
+    std::vector<Entry> _entries;
+    std::string _panel_about;               // To keep the scroll position while it is about the same thing
+
+    lv_obj_t *_backdrop, *_arc, *_value_title, *_reading;
+    std::string _backdrop_address;
+    void *_backdrop_picture = nullptr;
+    bool _backdrop_shown = false;
+
+    lv_obj_t *_message_title, *_message_text;
+
+    lv_obj_t *_notice, *_notice_text;
+    std::string _noticed;                   // The last notice shown
+    uint32_t _notice_since = 0;
+    lv_obj_t *_page = nullptr;
+};
+
+} // namespace xlinx
