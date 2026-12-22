@@ -318,6 +318,12 @@ void SceneView::build_entries(const Panel &panel)
         lv_obj_set_size(e.row, _side * 3 / 4, panel_row(_side));
         lv_obj_set_style_bg_opa(e.row, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(e.row, LV_RADIUS_CIRCLE, 0);
+        if (!is.id.empty() && is.id.front() == '@') {   // The engine's own, not the page's: set apart
+            lv_obj_set_style_margin_top(e.row, _entries.empty() ? 0 : 2 * panel_gap(_side), 0);
+            lv_obj_set_style_border_width(e.row, 2, 0);
+            lv_obj_set_style_border_color(e.row, lv_color_hex(_colors.quiet), 0);
+            lv_obj_set_style_border_opa(e.row, LV_OPA_50, 0);
+        }
         e.label = label(e.row, _fonts.normal, _colors.text, _side / 2);
         lines(e.label, 1);
         lv_obj_center(e.label);
