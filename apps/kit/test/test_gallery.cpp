@@ -144,6 +144,21 @@ int main(int count, char **arguments)
                 run(35);
             }
             check(gallery.back(), name + ": leave what others see");
+            // By hand, with the only way there is on the device
+            gallery.show_semantics();
+            run(300);
+            const Ref<Stage> above = gallery.stage();
+            tap(96, 82);
+            run(100);
+            check(!above, name + ": the button leaves what others see");
+            const Ref<Stage> page = gallery.stage();
+            for (int i = 0; i < 3 && page; i++) {       // A dialog that is open closes first
+                tap(96, 82);
+                run(400);
+            }
+            check(!page, name + ": the button leaves the page");
+            gallery.open(i);
+            run(300);
             use_everything(gallery, name);
             int steps = 0;
             while (gallery.back()) {

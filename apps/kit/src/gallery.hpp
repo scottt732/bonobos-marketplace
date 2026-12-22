@@ -42,14 +42,15 @@ private:
     Level &add_level();
     void restyle();
     void style_cap();
+    void place_back();
     void list_semantics();
 
-    lv_obj_t *_screen, *_cap;
+    lv_obj_t *_screen, *_cap, *_back;
     kit::Fonts _fonts;
     Settings _settings;
     int _inset_top;
     std::vector<Level> _levels;
-    kit::Ref<kit::Stage> _menu;
+    kit::Ref<kit::Stage> _menu, _back_stage;        // The button is no part of the page it leaves
     kit::Ref<kit::Page> _semantics;
     std::vector<std::pair<std::string, kit::Ref<kit::Row>>> _rows;      // By id
 };

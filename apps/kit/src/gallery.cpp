@@ -23,6 +23,7 @@ void every(lv_obj_t *obj, uint32_t ms, std::function<void()> what)
     }, LV_EVENT_DELETE, job);
 }
 
+// The title has some 210 pixels beside the button that goes back
 lv_obj_t *column(Stage &stage, const char *title)
 {
     return page(stage.root(), {.title = title})->content();
@@ -164,7 +165,7 @@ void figures(Stage &stage)
 
 void rows(Stage &stage)
 {
-    lv_obj_t *in = column(stage, "Cards and rows");
+    lv_obj_t *in = column(stage, "Cards");
     section(in, "Home", "4 devices");
     lv_obj_t *box = card(in, {.flush = true})->content();
     row(box, {.label = "Wi-Fi", .value = "Attic", .icon = &icons::wifi, .trailing = Trailing::Chevron, .on_press = [] {}});
@@ -186,7 +187,7 @@ void rows(Stage &stage)
 
 void stories(Stage &stage)
 {
-    lv_obj_t *in = column(stage, "Where things are");
+    lv_obj_t *in = column(stage, "Steps");
     const Ref<Steps> way = steps(in, {"Account", "Address", "Pay"}, 1);
     lv_obj_t *row = in_a_row(in);
     button(row, {.label = "Back", .id = "step-back", .variant = Variant::Soft, .size = Size::Small, .on_press = [way] { way->set(LV_MAX(0, way->now() - 1)); }});
@@ -248,7 +249,7 @@ void code(Stage &stage)
 
 void time_and_day(Stage &stage)
 {
-    lv_obj_t *in = column(stage, "Time and day");
+    lv_obj_t *in = column(stage, "Time");
     time_picker(in, {.label = "Wake up", .hour = 6, .minute = 45, .step = 5});
     time_picker(in, {.label = "Tea", .hour = 16, .minute = 0, .step = 15, .twelve = true});
     calendar(in, {.date = {2026, 12, 22}, .marked = [](const Date &day) { return day.day % 9 == 4; }});
@@ -342,19 +343,26 @@ const Category CATEGORIES[] = {
 
 } // namespace
 
+constexpr int BACK_SIZE = 52;
+
 int Gallery::count()
 {
     return static_cast<int>(sizeof(CATEGORIES) / sizeof(CATEGORIES[0]));
 }
 
 Gallery::Gallery(lv_obj_t *screen, const Fonts &fonts, Settings settings, int inset_top)
-    : _screen(screen), _cap(plain(screen)), _fonts(fonts), _settings(settings), _inset_top(inset_top)
+    : _screen(screen), _cap(plain(screen)), _back(plain(screen)), _fonts(fonts), _settings(settings), _inset_top(inset_top)
 {
     lv_obj_set_size(_cap, 466, inset_top - 6);
     lv_obj_set_style_bg_color(_cap, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(_cap, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_remove_flag(_cap, LV_OBJ_FLAG_CLICKABLE);
     style_cap();
+    lv_obj_set_size(_back, BACK_SIZE, BACK_SIZE);
+    lv_obj_set_style_radius(_back, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    _back_stage = Stage::create(_back, theme(0));
+    const Ref<Button> button = icon_button(_back, icons::chevron_left, "Back", [this] { back(); });
+    lv_obj_center(button->obj());
     std::vector<ListItem> items;
     for (const Category &one : CATEGORIES) {
         items.push_back({.label = one.name, .detail = one.detail, .icon = one.icon, .tone = Tone::Primary});
@@ -367,6 +375,9 @@ Gallery::~Gallery()
 {
     if (_menu) {
         lv_obj_clean(_menu->root());
+    }
+    if (_back_stage) {
+        lv_obj_delete(_back);
     }
     for (size_t i = _levels.size(); i-- > 0;) {
         if (_levels[i].stage) {
@@ -390,6 +401,7 @@ Gallery::Level &Gallery::add_level()
     lv_obj_add_flag(root, LV_OBJ_FLAG_CLICKABLE);       // So that taps don't reach what it covers
     _levels.push_back({root, Stage::create(root, theme(_inset_top))});
     lv_obj_move_to_index(_cap, -1);
+    place_back();
     return _levels.back();
 }
 
@@ -421,7 +433,16 @@ bool Gallery::back()
     lv_obj_t *root = _levels.back().root;
     _levels.pop_back();
     lv_obj_delete(root);
+    place_back();
     return true;
+}
+
+// The device has no gesture for it. On a round screen the corner is beside the title.
+void Gallery::place_back()
+{
+    lv_obj_set_flag(_back, LV_OBJ_FLAG_HIDDEN, _levels.size() < 2);
+    lv_obj_set_pos(_back, 70, _inset_top + 4);
+    lv_obj_move_to_index(_back, -1);
 }
 
 // The device writes the time in white, which wouldn't show on a light skin
@@ -433,6 +454,7 @@ void Gallery::style_cap()
 void Gallery::restyle()
 {
     style_cap();
+    _back_stage->set_theme(theme(0));
     for (const Level &level : _levels) {
         level.stage->set_theme(theme(_inset_top));
     }
@@ -446,7 +468,7 @@ void Gallery::show_semantics()
         return;
     }
     Registry &shown = stage()->registry();
-    _semantics = page(add_level().root, {.title = "What others see"});
+    _semantics = page(add_level().root, {.title = "Others see"});
     list_semantics();
     shown.on_change([this] { list_semantics(); });
 }
