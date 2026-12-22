@@ -7,7 +7,7 @@ MenuPage::MenuPage(lv_obj_t *page, xlinx::Pictures pictures, xlinx::Fonts fonts,
     lv_obj_set_size(square, SIDE, SIDE);
     lv_obj_align(square, LV_ALIGN_TOP_MID, 0, TOP);
     _view = std::make_unique<xlinx::SceneView>(square, pictures, fonts, input, SIDE);
-    lv_obj_set_style_bg_opa(square, LV_OPA_TRANSP, 0);     // The view paints itself black
+    _view->see_through();
 }
 
 void MenuPage::loading(const std::string &label)

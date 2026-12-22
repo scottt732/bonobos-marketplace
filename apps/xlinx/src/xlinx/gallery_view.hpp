@@ -26,6 +26,8 @@ public:
 
     void show(const Gallery &gallery, int shown);
     void poll();
+    // Nothing but black where the picture belongs
+    bool waiting() const { return !_center; }
 
 private:
     void release_all();
