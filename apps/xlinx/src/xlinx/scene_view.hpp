@@ -55,13 +55,15 @@ public:
 
     void show(const Scene &scene);
     // For when there is no scene. show() itself says so if one can't be shown.
-    void message(const char *title, const char *text);
+    // With an address, a QR code of it is between the two. Without LV_USE_QRCODE only the words are shown.
+    void message(const char *title, const char *text, const char *address = nullptr);
     void poll();
 
 private:
     static void on_event(lv_event_t *event);
     void tapped(lv_point_t point);
     void only(lv_obj_t *page);
+    bool code(const char *address);
     void show_rows(const Rows &rows, int shown);
     void show_panel(const Panel &panel, int shown);
     void show_value(const Value &value, double shown);
@@ -101,6 +103,7 @@ private:
     bool _backdrop_shown = false;
 
     lv_obj_t *_message_title, *_message_text;
+    lv_obj_t *_code = nullptr;              // Once a message had an address
 
     lv_obj_t *_notice, *_notice_text;
     std::string _noticed;                   // The last notice shown

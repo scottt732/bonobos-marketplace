@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <optional>
 
 namespace xlinx {
@@ -140,10 +141,8 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
 
     _message_title = label(_message_page, fonts.normal, _colors.text, side * 3 / 4);
     lines(_message_title, 1);
-    lv_obj_align(_message_title, LV_ALIGN_CENTER, 0, -side / 24);
     _message_text = label(_message_page, fonts.small, _colors.quiet, side * 2 / 3);
     lines(_message_text, 2);
-    lv_obj_align(_message_text, LV_ALIGN_CENTER, 0, side / 14);
 
     _notice = plain(screen);
     lv_obj_set_size(_notice, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -285,12 +284,43 @@ void SceneView::show(const Scene &scene)
     show_notice(scene.notice);
 }
 
-void SceneView::message(const char *title, const char *text)
+void SceneView::message(const char *title, const char *text, const char *address)
 {
     only(_message_page);
+    const bool coded = code(address);
+    lv_obj_align(_message_title, LV_ALIGN_CENTER, 0, coded ? -_side * 34 / 100 : -_side / 24);
+    lv_obj_align(_message_text, LV_ALIGN_CENTER, 0, coded ? _side * 34 / 100 : _side / 14);
     lv_label_set_text(_message_title, title);
     lv_label_set_text(_message_text, text);
     lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
+}
+
+// True if the message page now has a code of this address
+bool SceneView::code(const char *address)
+{
+#if LV_USE_QRCODE
+    if (address && !_code) {
+        _code = lv_qrcode_create(_message_page);
+        lv_qrcode_set_size(_code, _side * 2 / 5);
+        lv_qrcode_set_dark_color(_code, lv_color_black());
+        lv_qrcode_set_light_color(_code, lv_color_white());
+        // Readers need a light margin of about four of its squares
+        lv_obj_set_style_bg_color(_code, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(_code, LV_OPA_COVER, 0);        // Under the corners too
+        lv_obj_set_style_border_color(_code, lv_color_white(), 0);
+        lv_obj_set_style_border_width(_code, _side / 18, 0);
+        lv_obj_set_style_radius(_code, _side / 30, 0);
+        lv_obj_center(_code);
+    }
+    const bool shown = address && lv_qrcode_update(_code, address, std::strlen(address)) == LV_RESULT_OK;
+    if (_code) {
+        set_hidden(_code, !shown);
+    }
+    return shown;
+#else
+    (void)address;
+    return false;
+#endif
 }
 
 void SceneView::show_rows(const Rows &rows, int shown)

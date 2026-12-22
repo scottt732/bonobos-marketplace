@@ -52,6 +52,9 @@ void main_turned(int steps)
     }
 }
 
+// Where someone learns what xlinx needs, in the browser too
+constexpr const char *START = "https://xlinx.net/start", *START_SHORT = "xlinx.net/start";
+
 xlinx::SceneView *s_view = nullptr;
 std::optional<xlinx::Scene> s_drawn;        // What the main screen shows
 uint32_t s_version = 0;
@@ -239,7 +242,7 @@ void redraw(const bos_xlinx_status_t &status)
     }
     s_drawn.reset();
     if (!status.device_id[0]) {
-        s_view->message("Not set up", "Run tools/bonobos.py xlinx on a computer");
+        s_view->message("Set up xlinx", START_SHORT, START);
     } else if (!status.connected) {
         s_view->message("Not connected", status.device_id);
     } else if (unreadable()) {
@@ -247,9 +250,11 @@ void redraw(const bos_xlinx_status_t &status)
         scene.unreadable = true;
         s_view->show(scene);
     } else if (status.bound_app_id[0]) {
-        s_view->message(status.bound_app_id, status.device_id);
+        s_view->message("Nothing here", "What is open has nothing to control");
+    } else if (status.scene_id[0]) {
+        s_view->message("Get started", START_SHORT, START);
     } else {
-        s_view->message(status.scene_id[0] ? "Nothing here" : "Waiting", status.device_id);
+        s_view->message("Waiting", status.device_id);
     }
 }
 
