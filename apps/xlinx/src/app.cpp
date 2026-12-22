@@ -249,7 +249,7 @@ void redraw(const bos_xlinx_status_t &status)
     } else if (status.bound_app_id[0]) {
         s_view->message(status.bound_app_id, status.device_id);
     } else {
-        s_view->message(status.scene_id[0] ? status.scene_id : "Waiting", status.device_id);
+        s_view->message(status.scene_id[0] ? "Nothing here" : "Waiting", status.device_id);
     }
 }
 
