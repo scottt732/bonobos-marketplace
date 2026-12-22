@@ -69,9 +69,27 @@ static void values()
     CHECK(permille(v, 7) == 0);
 }
 
+static void panels()
+{
+    for (int side : {240, 362, 466}) {
+        const int title = 72, line = 30;
+        const int lines = panel_lines(side, title, line, 5, false);
+        // The second entry ends where the glass is still wide enough
+        const int end = panel_top(side) + title + panel_gap(side) + lines * line + 2 * (panel_gap(side) + panel_row(side));
+        CHECK(lines == 0 || end <= side * 5 / 6);
+        CHECK(panel_lines(side, title, line, 1, false) >= lines);
+        CHECK(panel_lines(side, title, line, 5, true) > lines);
+        CHECK(panel_lines(side, 0, line, 5, false) > lines);
+    }
+    CHECK(panel_lines(466, 72, 30, 5, false) == 3 && panel_lines(362, 72, 30, 5, false) == 2);
+    CHECK(panel_lines(240, 72, 30, 5, false) == 0);
+    CHECK(panel_lines(100, 500, 0, 5, true) == 0);
+}
+
 int main()
 {
     lists();
+    panels();
     values();
     Layout l = layout(gallery(10, 15, 240), 13);
     CHECK(l.center == 3);

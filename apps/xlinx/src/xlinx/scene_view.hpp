@@ -18,6 +18,15 @@ struct Fonts {
     const lv_font_t *large = nullptr;       // About 34
 };
 
+// What to draw in, as 0xRRGGBB
+struct Colors {
+    uint32_t text = 0xFFFFFF;
+    uint32_t quiet = 0xC4C8D2;              // What matters less. Also read over a dimmed picture, so not too dark.
+    uint32_t accent = 0x3D9BFF;
+    uint32_t surface = 0x1C1D24;            // Under a row or a notice
+    uint32_t danger = 0xFF5A5F;
+};
+
 // What a person did, for the engine
 struct Input {
     void (*turn)(int steps);
@@ -38,7 +47,7 @@ struct Scene {
 // Draws any scene on a round screen, and turns touches on it into input. Call everything on the LVGL task.
 class SceneView {
 public:
-    SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side);
+    SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side, Colors colors = {});
     ~SceneView();
     SceneView(const SceneView &) = delete;
     SceneView &operator=(const SceneView &) = delete;
@@ -58,6 +67,7 @@ private:
     void show_notice(const std::optional<Notice> &notice);
     void build_entries(const Panel &panel);
     void lay_out_panel();
+    void lay_out_text();
     void picture(const std::string &address);
 
     lv_obj_t *_screen;
@@ -65,6 +75,7 @@ private:
     Fonts _fonts;
     Input _input;
     int _side;
+    Colors _colors;
 
     lv_obj_t *_gallery_page, *_rows_page, *_panel_page, *_value_page, *_message_page;
     std::unique_ptr<GalleryView> _gallery;
@@ -80,6 +91,8 @@ private:
     };
     std::vector<Entry> _entries;
     std::string _panel_about;               // To keep the scroll position while it is about the same thing
+    bool _panel_scrolled = false;           // Someone has seen the entries that follow
+    bool _panel_whole = false;              // So its text may take their place
 
     lv_obj_t *_backdrop, *_arc, *_value_title, *_reading;
     std::string _backdrop_address;

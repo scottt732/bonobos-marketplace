@@ -8,7 +8,6 @@
 namespace xlinx {
 namespace {
 
-constexpr uint32_t TEXT = 0xFFFFFF, HINT = 0x8E929E, ACCENT = 0x3D9BFF, CARD = 0x1C1D24, DANGER = 0xFF5A5F;
 constexpr uint32_t NOTICE_MS = 2500;
 
 lv_obj_t *plain(lv_obj_t *parent)
@@ -34,10 +33,28 @@ lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, int wid
     return l;
 }
 
+int line_height(lv_obj_t *l)
+{
+    return lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN));
+}
+
 // LONG_DOT cuts at the object's height, so give it one
 void lines(lv_obj_t *l, int count)
 {
-    lv_obj_set_height(l, count * lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN)));
+    lv_obj_set_height(l, count * line_height(l));
+}
+
+void cut(lv_obj_t *l, int count)
+{
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lines(l, count);
+}
+
+// As high as its text
+void uncut(lv_obj_t *l)
+{
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_height(l, LV_SIZE_CONTENT);
 }
 
 void set_hidden(lv_obj_t *obj, bool hidden)
@@ -51,8 +68,8 @@ void set_hidden(lv_obj_t *obj, bool hidden)
 
 } // namespace
 
-SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side)
-    : _screen(screen), _pictures(pictures), _fonts(fonts), _input(input), _side(side)
+SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side, Colors colors)
+    : _screen(screen), _pictures(pictures), _fonts(fonts), _input(input), _side(side), _colors(colors)
 {
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
@@ -62,26 +79,26 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
         lv_obj_set_size(*page, side, side);
         lv_obj_add_flag(*page, LV_OBJ_FLAG_HIDDEN);
     }
-    _gallery = std::make_unique<GalleryView>(_gallery_page, pictures, side);
+    _gallery = std::make_unique<GalleryView>(_gallery_page, pictures, side, colors.text);
 
     // A list: the selected row is in the middle, on a band
     _band = plain(_rows_page);
     lv_obj_set_size(_band, side - side / 10, 2 * (row_y(1, side) - row_y(2, side) / 4) - side / 40);
-    lv_obj_set_style_bg_color(_band, lv_color_hex(CARD), 0);
+    lv_obj_set_style_bg_color(_band, lv_color_hex(_colors.surface), 0);
     lv_obj_set_style_bg_opa(_band, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(_band, LV_RADIUS_CIRCLE, 0);
     lv_obj_center(_band);
-    _prompt = label(_rows_page, fonts.small, ACCENT, side / 2);
+    _prompt = label(_rows_page, fonts.small, _colors.accent, side / 2);
     lines(_prompt, 1);
     lv_obj_align(_prompt, LV_ALIGN_TOP_MID, 0, side / 14);
     for (int i = 0; i < 2 * ROWS_EACH_SIDE + 1; ++i) {
         const int offset = i - ROWS_EACH_SIDE, away = std::abs(offset);
         const int width = away == 0 ? side * 4 / 5 : away == 1 ? side * 7 / 10 : side / 2;
-        _rows[i] = label(_rows_page, away == 0 ? fonts.large : away == 1 ? fonts.normal : fonts.small, away ? HINT : TEXT, width);
+        _rows[i] = label(_rows_page, away == 0 ? fonts.large : away == 1 ? fonts.normal : fonts.small, away ? _colors.quiet : _colors.text, width);
         lines(_rows[i], 1);
         lv_obj_align(_rows[i], LV_ALIGN_CENTER, 0, row_y(offset, side));
     }
-    _empty = label(_rows_page, fonts.normal, HINT, side * 2 / 3);
+    _empty = label(_rows_page, fonts.normal, _colors.quiet, side * 2 / 3);
     lines(_empty, 1);
     lv_obj_center(_empty);
 
@@ -93,10 +110,9 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     lv_obj_set_scrollbar_mode(_panel_page, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_flex_flow(_panel_page, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(_panel_page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(_panel_page, side / 46, 0);
-    _panel_title = label(_panel_page, fonts.normal, TEXT, side * 3 / 5);
-    _panel_text = label(_panel_page, fonts.small, HINT, side * 3 / 4);
-    lv_label_set_long_mode(_panel_text, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_pad_row(_panel_page, panel_gap(side), 0);
+    _panel_title = label(_panel_page, fonts.normal, _colors.text, side * 3 / 5);
+    _panel_text = label(_panel_page, fonts.small, _colors.quiet, side * 3 / 4);
 
     // A value: an arc around the edge over the dimmed picture
     _backdrop = lv_image_create(_value_page);
@@ -114,24 +130,24 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     lv_arc_set_range(_arc, 0, 1000);
     for (auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
         lv_obj_set_style_arc_width(_arc, side / 33, part);
-        lv_obj_set_style_arc_color(_arc, lv_color_hex(part == LV_PART_MAIN ? 0x2A2C36 : ACCENT), part);
+        lv_obj_set_style_arc_color(_arc, lv_color_hex(part == LV_PART_MAIN ? 0x2A2C36 : _colors.accent), part);
     }
-    _value_title = label(_value_page, fonts.normal, TEXT, side * 2 / 3);
-    _reading = label(_value_page, fonts.large, TEXT, side * 3 / 4);
+    _value_title = label(_value_page, fonts.normal, _colors.text, side * 2 / 3);
+    _reading = label(_value_page, fonts.large, _colors.text, side * 3 / 4);
     lines(_reading, 1);
     lv_obj_align(_value_title, LV_ALIGN_CENTER, 0, -side / 8);
     lv_obj_align(_reading, LV_ALIGN_CENTER, 0, side / 12);
 
-    _message_title = label(_message_page, fonts.normal, TEXT, side * 3 / 4);
+    _message_title = label(_message_page, fonts.normal, _colors.text, side * 3 / 4);
     lines(_message_title, 1);
     lv_obj_align(_message_title, LV_ALIGN_CENTER, 0, -side / 24);
-    _message_text = label(_message_page, fonts.small, HINT, side * 2 / 3);
+    _message_text = label(_message_page, fonts.small, _colors.quiet, side * 2 / 3);
     lines(_message_text, 2);
     lv_obj_align(_message_text, LV_ALIGN_CENTER, 0, side / 14);
 
     _notice = plain(screen);
     lv_obj_set_size(_notice, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(_notice, lv_color_hex(CARD), 0);
+    lv_obj_set_style_bg_color(_notice, lv_color_hex(_colors.surface), 0);
     lv_obj_set_style_bg_opa(_notice, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(_notice, 2, 0);
     lv_obj_set_style_radius(_notice, side / 16, 0);
@@ -140,7 +156,7 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     lv_obj_set_style_pad_top(_notice, side / 40, 0);
     lv_obj_set_style_pad_bottom(_notice, side / 40, 0);
     lv_obj_align(_notice, LV_ALIGN_BOTTOM_MID, 0, -side * 2 / 9);  // Above a gallery's title
-    _notice_text = label(_notice, fonts.small, TEXT, LV_SIZE_CONTENT);
+    _notice_text = label(_notice, fonts.small, _colors.text, LV_SIZE_CONTENT);
     lv_label_set_long_mode(_notice_text, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_max_width(_notice_text, side * 3 / 5, 0);
     lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
@@ -299,10 +315,10 @@ void SceneView::build_entries(const Panel &panel)
         Entry e;
         e.is = is;
         e.row = plain(_panel_page);
-        lv_obj_set_size(e.row, _side * 3 / 4, _side / 7);
+        lv_obj_set_size(e.row, _side * 3 / 4, panel_row(_side));
         lv_obj_set_style_bg_opa(e.row, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(e.row, LV_RADIUS_CIRCLE, 0);
-        e.label = label(e.row, _fonts.normal, TEXT, _side / 2);
+        e.label = label(e.row, _fonts.normal, _colors.text, _side / 2);
         lines(e.label, 1);
         lv_obj_center(e.label);
         e.dot = plain(e.row);
@@ -318,16 +334,15 @@ void SceneView::build_entries(const Panel &panel)
 // its last entry can come up from the narrow part of the glass.
 void SceneView::lay_out_panel()
 {
-    lv_label_set_long_mode(_panel_title, LV_LABEL_LONG_WRAP);
-    lv_obj_set_height(_panel_title, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_top(_panel_page, _side / 8, 0);
+    uncut(_panel_title);
+    lv_obj_set_style_pad_top(_panel_page, panel_top(_side), 0);
     lv_obj_set_style_pad_bottom(_panel_page, 0, 0);
     lv_obj_update_layout(_panel_page);
-    if (lv_obj_get_height(_panel_title) > 2 * lv_font_get_line_height(lv_obj_get_style_text_font(_panel_title, LV_PART_MAIN))) {
-        lv_label_set_long_mode(_panel_title, LV_LABEL_LONG_DOT);
-        lines(_panel_title, 2);
-        lv_obj_update_layout(_panel_page);
+    if (lv_obj_get_height(_panel_title) > 2 * line_height(_panel_title)) {
+        cut(_panel_title, 2);
     }
+    lay_out_text();
+    lv_obj_update_layout(_panel_page);
     int top = 0, bottom = 0;
     bool any = false;
     const auto measure = [&](lv_obj_t *obj) {
@@ -346,9 +361,35 @@ void SceneView::lay_out_panel()
     }
     const int height = bottom - top;
     const bool fits = height <= _side * 3 / 4;
-    lv_obj_set_style_pad_top(_panel_page, fits ? (_side - height) / 2 : _side / 8, 0);
+    lv_obj_set_style_pad_top(_panel_page, fits ? (_side - height) / 2 : panel_top(_side), 0);
     lv_obj_set_style_pad_bottom(_panel_page, fits ? 0 : _side / 4, 0);
     lv_obj_update_layout(_panel_page);
+}
+
+// The text leaves room for the first entries. Once someone has scrolled to the rest and back, it gets as much as can be
+// seen at once.
+void SceneView::lay_out_text()
+{
+    uncut(_panel_text);
+    if (lv_obj_has_flag(_panel_text, LV_OBJ_FLAG_HIDDEN)) {
+        return;
+    }
+    lv_obj_update_layout(_panel_page);
+    const auto room = [&] {
+        const bool title = !lv_obj_has_flag(_panel_title, LV_OBJ_FLAG_HIDDEN);
+        return panel_lines(_side, title ? lv_obj_get_height(_panel_title) : 0, line_height(_panel_text),
+                           static_cast<int>(_entries.size()), _panel_whole);
+    };
+    int count = room();
+    if (count == 0 && lv_obj_get_height(_panel_title) > line_height(_panel_title)) {
+        cut(_panel_title, 1);               // On a small screen both give way
+        lv_obj_update_layout(_panel_page);
+        count = room();
+    }
+    count = std::max(count, 1);
+    if (!_entries.empty() && lv_obj_get_height(_panel_text) > count * line_height(_panel_text)) {
+        cut(_panel_text, count);
+    }
 }
 
 void SceneView::show_panel(const Panel &panel, int shown)
@@ -370,14 +411,17 @@ void SceneView::show_panel(const Panel &panel, int shown)
         e.is = panel.entries[i];
         const bool on = e.is.on.value_or(false);
         lv_label_set_text(e.label, e.is.label.c_str());
-        lv_obj_set_style_bg_color(e.row, lv_color_hex(static_cast<int>(i) == shown ? ACCENT : CARD), 0);
+        lv_obj_set_style_bg_color(e.row, lv_color_hex(static_cast<int>(i) == shown ? _colors.accent : _colors.surface), 0);
         lv_obj_set_style_opa(e.row, e.is.enabled ? LV_OPA_COVER : LV_OPA_40, 0);
         set_hidden(e.dot, !e.is.on);
-        lv_obj_set_style_border_color(e.dot, lv_color_hex(on ? ACCENT : HINT), 0);
-        lv_obj_set_style_bg_color(e.dot, lv_color_hex(ACCENT), 0);
+        lv_obj_set_style_border_color(e.dot, lv_color_hex(on ? _colors.accent : _colors.quiet), 0);
+        lv_obj_set_style_bg_color(e.dot, lv_color_hex(_colors.accent), 0);
         lv_obj_set_style_bg_opa(e.dot, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     }
     const std::string about = panel.title + "\n" + panel.text;
+    if (about != _panel_about) {
+        _panel_scrolled = _panel_whole = false;
+    }
     if (about != _panel_about || !same) {
         lay_out_panel();
     }
@@ -427,13 +471,22 @@ void SceneView::show_notice(const std::optional<Notice> &notice)
     _noticed = notice->id;
     _notice_since = lv_tick_get();
     lv_label_set_text(_notice_text, notice->text.c_str());
-    lv_obj_set_style_border_color(_notice, lv_color_hex(notice->ok ? ACCENT : DANGER), 0);
+    lv_obj_set_style_border_color(_notice, lv_color_hex(notice->ok ? _colors.accent : _colors.danger), 0);
     lv_obj_remove_flag(_notice, LV_OBJ_FLAG_HIDDEN);
 }
 
 void SceneView::poll()
 {
     _gallery->poll();
+    if (_page == _panel_page && !_panel_whole) {
+        const int at = lv_obj_get_scroll_y(_panel_page);
+        if (at >= panel_row(_side)) {
+            _panel_scrolled = true;
+        } else if (_panel_scrolled && at <= 0 && !lv_obj_is_scrolling(_panel_page)) {
+            _panel_whole = true;
+            lay_out_panel();
+        }
+    }
     if (_backdrop_picture && !_backdrop_shown) {
         if (const lv_image_dsc_t *ready = _pictures.ready(_backdrop_picture)) {
             _backdrop_shown = true;

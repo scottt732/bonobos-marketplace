@@ -35,10 +35,28 @@ void touched(const char *gesture, const char *target)
     bos_xlinx_touch("screen_touch", gesture, target);
 }
 
+MenuFlow::Do s_do;                  // As of the last update of the flow
+
+// From the main screen, which may show something else than the engine has in front
+void main_touched(const char *gesture, const char *target)
+{
+    if (s_do.may_touch(gesture)) {
+        touched(gesture, target);
+    }
+}
+
+void main_turned(int steps)
+{
+    if (s_do.may_turn()) {
+        bos_xlinx_turn(steps);
+    }
+}
+
 xlinx::SceneView *s_view = nullptr;
 std::optional<xlinx::Scene> s_drawn;        // What the main screen shows
 uint32_t s_version = 0;
 bool s_redraw = false;              // Draw at the next tick whatever the version
+bool s_says_stuck = false;          // The main screen says that the menu is still open
 bool s_front = false;               // Open and not covered by another screen
 bool s_came_forward = false;        // This app brought itself to the front for a scene
 bool s_scene = false;               // There is a scene to draw, as of the last tick
@@ -153,14 +171,14 @@ void draw_menu(MenuFlow::Page page, const bos_xlinx_menu_t &menu, bool changed)
 
 void fill_menu(lv_obj_t *page);
 
-// Tells the engine what became of the menu, and does what comes of its answer. Whether the main screen may change.
-bool follow_menu(bool changed)
+// Tells the engine what became of the menu, and does what comes of its answer
+void follow_menu(bool changed)
 {
     bos_xlinx_status_t status;
     bos_xlinx_status(&status);
     bos_xlinx_menu_t menu;
     const bool there = bos_xlinx_menu(&menu);
-    const MenuFlow::Do now = s_flow.update(lv_tick_get(), {status.connected, there, menu.open, menu.answered});
+    const MenuFlow::Do now = s_do = s_flow.update(lv_tick_get(), {status.connected, there, menu.open, menu.answered});
     if (now.send_open || now.send_close) {
         bos_xlinx_touch("menu", now.send_open ? "open" : "close", nullptr);
     }
@@ -177,7 +195,6 @@ bool follow_menu(bool changed)
             }
         });
     }
-    return !now.hold;
 }
 
 void menu_touched(const char *gesture, const char *target)
@@ -234,6 +251,28 @@ void redraw_notice()
     }
 }
 
+void draw_main(const bos_xlinx_status_t &status, bool changed)
+{
+    if (s_do.stuck) {
+        if (!s_says_stuck) {
+            s_says_stuck = true;
+            s_view->message("Menu still open", "Swipe right to go back");
+        }
+        s_redraw = true;                    // Once that is over
+    } else if (s_do.hold && s_drawn) {
+        if (s_says_stuck) {
+            s_says_stuck = false;
+            s_view->show(*s_drawn);
+        }
+        if (changed) {
+            redraw_notice();
+        }
+    } else if (s_redraw) {                  // Without anything of its own to keep, it shows what there is
+        s_redraw = s_says_stuck = false;
+        redraw(status);
+    }
+}
+
 void on_start()
 {
     bos_stay(bos_self, true);               // Keep watching for a scene while closed
@@ -242,8 +281,9 @@ void on_start()
 void on_open(lv_obj_t *screen)
 {
     s_front = true;
-    s_view = new xlinx::SceneView(screen, pictures(), fonts(), {bos_xlinx_turn, touched}, BOS_SCREEN);
+    s_view = new xlinx::SceneView(screen, pictures(), fonts(), {main_turned, main_touched}, BOS_SCREEN);
     s_redraw = true;
+    s_says_stuck = false;
 }
 
 // Someone sent the app away: don't bring it back until there was nothing to draw for once
@@ -307,15 +347,10 @@ void on_tick()
     const bool changed = status.version != s_version;
     s_version = status.version;
     s_redraw = s_redraw || changed;         // Stays while the main screen has to wait
-    const bool free = follow_menu(changed);
+    follow_menu(changed);
     follow(drawable());
-    if (s_view && s_redraw && (free || !s_drawn)) {     // Without anything of its own to keep, it shows what there is
-        s_redraw = false;
-        redraw(status);
-    } else if (s_view && changed && s_drawn) {
-        redraw_notice();
-    }
     if (s_view) {
+        draw_main(status, changed);
         s_view->poll();
     }
     if (s_menu) {
@@ -331,7 +366,7 @@ const bos_app_t bos_app = {
     .close = on_close,
     .pause = on_pause,
     .resume = on_resume,
-    .turn = bos_xlinx_turn,
+    .turn = main_turned,
     .tick_ms = 30,
     .tick = on_tick,
 };

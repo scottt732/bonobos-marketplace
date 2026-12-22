@@ -9,12 +9,12 @@ void MenuFlow::go(Phase phase, uint32_t now)
 void MenuFlow::pulled(uint32_t now)
 {
     go(Phase::Waiting, now);
-    _open_sent = false;
+    _opens = 0;
 }
 
 void MenuFlow::gone(uint32_t now)
 {
-    if (_phase == Phase::Filled || (_phase == Phase::Waiting && _open_sent)) {
+    if (_phase == Phase::Filled || (_phase == Phase::Waiting && _opens > 0)) {
         _closes = 0;
         go(Phase::Leaving, now);
     } else if (_phase == Phase::Waiting || _phase == Phase::Ending) {
@@ -48,6 +48,9 @@ MenuFlow::Do MenuFlow::update(uint32_t now, const Seen &seen)
     }
     switch (_phase) {
     case Phase::Shut:
+        // Still open after all those closes. One that is only unanswered, such as by an engine that restarted, isn't shown
+        // to be open, and must not keep the main screen from working.
+        out.stuck = out.only_back = open;
         break;
 
     case Phase::Waiting:
@@ -56,8 +59,8 @@ MenuFlow::Do MenuFlow::update(uint32_t now, const Seen &seen)
             out.page = Page::Offline;
             break;
         }
-        if (!_open_sent) {
-            _open_sent = true;
+        if (_opens == 0) {
+            _opens = 1;
             _since = now;
             out.send_open = true;           // What was seen until now is from before it
             break;
@@ -65,12 +68,19 @@ MenuFlow::Do MenuFlow::update(uint32_t now, const Seen &seen)
         if (open && seen.answered) {
             go(Phase::Filled, now);
             out.page = Page::Scene;
-        } else if (!seen.menu) {
-            go(Phase::Ending, now);         // What it was pulled down over is gone
+        } else if (over) {
+            // Either the engine heard `open` and refused, perhaps with a notice for the main screen, or what this was
+            // pulled down over is gone. That scene may be from before `open`, and the engine may open something after
+            // all. It is safe to end here even so: Shut finds that open, and closes it before anything can be chosen.
+            go(Phase::Ending, now);
             out.shut = true;
+            out.only_back = open;
             out.page = Page::Same;
         } else if (now - _since >= PATIENCE_MS) {
             out.page = Page::Silent;        // It may still come
+        } else if (_opens == 1 && now - _since >= AGAIN_MS) {
+            _opens = 2;
+            out.send_open = true;           // Opening it twice is the same as once
         }
         out.hold = open;
         break;
@@ -83,6 +93,7 @@ MenuFlow::Do MenuFlow::update(uint32_t now, const Seen &seen)
         if (over || now - _since >= PATIENCE_MS) {
             go(Phase::Ending, now);
             out.shut = true;
+            out.only_back = open;
             out.page = Page::Same;
         } else {
             out.page = !seen.connected ? Page::Offline : open ? Page::Scene : Page::Same;
@@ -93,19 +104,21 @@ MenuFlow::Do MenuFlow::update(uint32_t now, const Seen &seen)
     case Phase::Ending:
         out.page = Page::Same;
         out.shut = true;
-        out.hold = open;
+        out.hold = out.only_back = open;
         break;
 
     case Phase::Leaving:
         if (over) {
             _closes = 0;
             go(Phase::Shut, now);
+            out.only_back = false;
             break;
         }
         close_there(now, seen, out);
         out.hold = open && now - _since < PATIENCE_MS;
+        out.stuck = open && !out.hold;
         if (_closes >= MOST_CLOSES && now - _closed_at >= AGAIN_MS) {
-            go(Phase::Shut, now);           // Then the scene is on the main screen, where `back` works
+            go(Phase::Shut, now);
         }
         break;
     }

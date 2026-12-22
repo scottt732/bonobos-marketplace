@@ -49,6 +49,33 @@ std::optional<int> row_at(int y, int side)
     return from_middle < 0 ? -offset : offset;
 }
 
+int panel_top(int side)
+{
+    return side / 8;
+}
+
+int panel_gap(int side)
+{
+    return side / 46;
+}
+
+int panel_row(int side)
+{
+    return side / 7;
+}
+
+int panel_lines(int side, int title_height, int line_height, int entries, bool whole)
+{
+    int room = side * 5 / 6 - panel_top(side);      // Below that the glass is too narrow for an entry
+    if (title_height > 0) {
+        room -= title_height + panel_gap(side);
+    }
+    if (!whole) {
+        room -= std::min(entries, PANEL_ENTRIES) * (panel_row(side) + panel_gap(side));
+    }
+    return std::max(room, 0) / std::max(line_height, 1);
+}
+
 static std::string clock(double seconds)
 {
     const long long s = static_cast<long long>(std::clamp(seconds, 0.0, 359999.0));

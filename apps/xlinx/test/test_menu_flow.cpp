@@ -41,6 +41,98 @@ static void there_is_a_menu_only_where_it_does_something()
     CHECK(!swiped.hold && !swiped.offer && !swiped.send_close && !swiped.shut);
 }
 
+// Nothing that is done on the main screen could choose something in the menu
+static bool harmless(const MenuFlow::Do &now)
+{
+    return !now.may_turn() && !now.may_touch("tap") && !now.may_touch("swipe_left") && !now.may_touch("swipe_down") &&
+           !now.may_touch("swipe_up") && now.may_touch("swipe_right") && now.may_touch("long_press");
+}
+
+static bool works(const MenuFlow::Do &now)
+{
+    return now.may_turn() && now.may_touch("tap") && !now.hold && !now.stuck;
+}
+
+static void the_main_screen_never_chooses_in_the_menu()
+{
+    MenuFlow flow;
+    CHECK(harmless(MenuFlow::Do()));        // before the first update
+    CHECK(works(flow.update(0, OFFERED)) && works(flow.update(0, NOTHING)));
+    flow.pulled(10);
+    CHECK(harmless(flow.update(10, OFFERED)) && harmless(flow.update(40, OLD)) && harmless(flow.update(70, OPENED)));
+    flow.gone(1000);
+    // Every `close` gets lost
+    for (uint32_t t = 1000; t < 60000; t += 30) {
+        const MenuFlow::Do now = flow.update(t, OLD_OPENED);
+        CHECK(harmless(now) && now.hold == (t < 1000 + PATIENCE) && now.stuck == !now.hold);
+    }
+    CHECK(works(flow.update(60000, OFFERED)));      // someone went back
+
+    // Closed before anything came: the engine may have it open without this device knowing
+    flow.pulled(70000);
+    flow.update(70000, OFFERED);
+    flow.gone(70060);
+    CHECK(harmless(flow.update(70060, OLD)) && harmless(flow.update(74000, OLD)));
+    CHECK(works(flow.update(74030, OFFERED)));
+
+    // An engine that restarted answers nothing, but has nothing open either
+    MenuFlow other = filled(0);
+    other.gone(100);
+    for (uint32_t t = 100; t < 100 + (MenuFlow::MOST_CLOSES + 1) * AGAIN; t += 30) {
+        other.update(t, OLD);
+    }
+    CHECK(works(other.update(20000, OLD)));
+
+    // A choice that ended it: at once
+    MenuFlow third = filled(0);
+    CHECK(works(third.update(100, OFFERED)));
+}
+
+static void the_engine_refuses()
+{
+    MenuFlow flow;
+    flow.pulled(0);
+    CHECK(flow.update(0, OFFERED).send_open);
+    MenuFlow::Do now = flow.update(30, OLD);
+    CHECK(!now.shut && now.page == Page::Loading);
+    now = flow.update(60, OFFERED);         // heard, and nothing opened
+    CHECK(now.shut && !now.send_close && !now.hold && now.page == Page::Same);
+    flow.gone(90);
+    now = flow.update(90, OFFERED);
+    CHECK(!now.send_close && works(now));
+}
+
+static void a_lost_open_is_sent_again_once()
+{
+    MenuFlow flow;
+    flow.pulled(0);
+    int sent = 0;
+    for (uint32_t t = 0; t < 20000; t += 30) {
+        const bool now = flow.update(t, OLD).send_open;
+        CHECK(!now || t == 0 || t == AGAIN);
+        sent += now;
+    }
+    CHECK(sent == 2);
+    CHECK(flow.update(20000, OPENED).page == Page::Scene);
+    MenuFlow other = filled(0);
+    CHECK(!other.update(AGAIN + 30, OPENED).send_open);
+}
+
+// It ended for a scene that may be from before `open`, which then opens something after all
+static void opened_after_it_ended()
+{
+    MenuFlow flow;
+    flow.pulled(0);
+    flow.update(0, OFFERED);
+    CHECK(flow.update(30, NOTHING).shut);
+    MenuFlow::Do now = flow.update(60, OPENED);
+    CHECK(harmless(now) && now.hold && now.shut);
+    flow.gone(90);
+    now = flow.update(90, OPENED);
+    CHECK(now.send_close && now.hold && harmless(now));
+    CHECK(works(flow.update(200, OFFERED)));
+}
+
 static void a_choice_ends_it()
 {
     MenuFlow flow;
@@ -97,7 +189,7 @@ static void a_lost_close_is_sent_again()
     CHECK(!flow.update(1000 + AGAIN - 1, OLD_OPENED).send_close);
     CHECK(flow.update(1000 + AGAIN, OLD_OPENED).send_close);
     CHECK(flow.update(1000 + PATIENCE - 1, OLD_OPENED).hold);
-    CHECK(!flow.update(1000 + PATIENCE, OLD_OPENED).hold);      // then the truth
+    CHECK(flow.update(1000 + PATIENCE, OLD_OPENED).stuck);      // then it says so
     int sent = 0;
     for (uint32_t t = 1000 + PATIENCE + 30; t < 100000; t += 30) {
         sent += flow.update(t, OLD_OPENED).send_close;
@@ -193,6 +285,10 @@ static void time_wraps_around()
 int main()
 {
     there_is_a_menu_only_where_it_does_something();
+    the_main_screen_never_chooses_in_the_menu();
+    the_engine_refuses();
+    a_lost_open_is_sent_again_once();
+    opened_after_it_ended();
     a_choice_ends_it();
     closed_by_hand();
     closed_before_the_scene_came();

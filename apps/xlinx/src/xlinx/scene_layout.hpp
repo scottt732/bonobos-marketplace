@@ -24,6 +24,14 @@ std::optional<int> row_at(int y, int side);
 // The middle of the row `offset` from the selected one, from the middle of the screen
 int row_y(int offset, int side);
 
+// A panel is a column: title, text, entries
+constexpr int PANEL_ENTRIES = 2;        // To see without scrolling, however long the text is
+int panel_top(int side);
+int panel_gap(int side);
+int panel_row(int side);                // The height of an entry
+// How many lines of text there is room for, or 0. `whole`: as many as can be seen, whatever that does to the entries.
+int panel_lines(int side, int title_height, int line_height, int entries, bool whole);
+
 // "1:05 / 10:00" for seconds, "50 %", or just the number
 std::string reading(const Value &value, double shown);
 // Where it is in its range, 0 .. 1000

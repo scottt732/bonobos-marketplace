@@ -19,7 +19,7 @@ struct Pictures {
 // The gallery scene on a round screen. Call every function on the LVGL task.
 class GalleryView {
 public:
-    GalleryView(lv_obj_t *screen, Pictures pictures, int side);
+    GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text = 0xFFFFFF);
     ~GalleryView();
     GalleryView(const GalleryView &) = delete;
     GalleryView &operator=(const GalleryView &) = delete;
