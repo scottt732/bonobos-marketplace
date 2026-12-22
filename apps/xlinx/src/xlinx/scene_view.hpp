@@ -40,6 +40,7 @@ struct Scene {
     std::optional<Panel> panel;
     std::optional<Value> value;
     std::optional<Notice> notice;
+    bool unreadable = false;                // Something came that can't be shown: DeviceState::unreadable
     int shown = -1;
     double shown_value = 0;
 };
@@ -53,7 +54,7 @@ public:
     SceneView &operator=(const SceneView &) = delete;
 
     void show(const Scene &scene);
-    // For when there is no scene
+    // For when there is no scene. show() itself says so if one can't be shown.
     void message(const char *title, const char *text);
     void poll();
 

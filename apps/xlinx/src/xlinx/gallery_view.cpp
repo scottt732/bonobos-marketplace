@@ -1,12 +1,19 @@
 // sdks/esp-idf/xlinx/xlinx_lvgl/src/gallery_view.cpp
 #include "xlinx/gallery_view.hpp"
 
+#include <algorithm>
 #include <set>
 
 namespace xlinx {
 
 constexpr int TRACK = 56;                    // Degrees
 constexpr uint32_t TRACK_MS = 900, FADE_MS = 300;
+
+// Firmware gives its apps this one, but not the shorter lv_obj_set_style_bg_grad_...
+static void set_number(lv_obj_t *obj, lv_style_prop_t prop, int32_t value)
+{
+    lv_obj_set_local_style_prop(obj, prop, {.num = value}, 0);
+}
 
 GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text) : _pictures(pictures), _side(side)
 {
@@ -18,6 +25,20 @@ GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t
     // Contain, not cover: the image proxy bounds the longer side, so the whole picture shows
     lv_image_set_inner_align(_image, LV_IMAGE_ALIGN_CONTAIN);
     lv_obj_set_size(_image, side, side);
+
+    // Behind the title, so that it can be read on a light picture
+    _shade = lv_obj_create(screen);
+    lv_obj_remove_style_all(_shade);
+    lv_obj_remove_flag(_shade, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(_shade, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_width(_shade, side);
+    lv_obj_set_style_bg_color(_shade, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(_shade, LV_OPA_COVER, 0);
+    lv_obj_set_local_style_prop(_shade, LV_STYLE_BG_GRAD_COLOR, {.color = lv_color_black()}, 0);
+    set_number(_shade, LV_STYLE_BG_GRAD_DIR, LV_GRAD_DIR_VER);
+    set_number(_shade, LV_STYLE_BG_MAIN_OPA, LV_OPA_TRANSP);
+    set_number(_shade, LV_STYLE_BG_GRAD_OPA, LV_OPA_70);
+    lv_obj_align(_shade, LV_ALIGN_BOTTOM_MID, 0, 0);
 
     _title = lv_label_create(screen);
     lv_obj_set_width(_title, side * 2 / 3);
@@ -56,6 +77,26 @@ void GalleryView::set_center(void *picture)
     _center = picture;
     const lv_image_dsc_t *image = picture ? _pictures.ready(picture) : nullptr;
     lv_image_set_src(_image, image);
+}
+
+// Two lines at most, with the shade as high as they need
+void GalleryView::set_title(const char *text)
+{
+    const lv_font_t *font = lv_obj_get_style_text_font(_title, LV_PART_MAIN);
+    const int between = lv_obj_get_style_text_line_space(_title, LV_PART_MAIN), line = lv_font_get_line_height(font);
+    lv_obj_set_height(_title, LV_SIZE_CONTENT);
+    lv_label_set_text(_title, text);
+    lv_obj_update_layout(_title);
+    const int high = std::min<int>(lv_obj_get_height(_title), 2 * line + between);
+    lv_obj_set_height(_title, high);        // LONG_DOT cuts at the object's height
+    lv_obj_set_height(_shade, high + _side / 9 + _side / 6);
+    // The shade is full where the text begins, not only at the edge
+    set_number(_shade, LV_STYLE_BG_GRAD_STOP, 255 * (_side / 6) / (high + _side / 9 + _side / 6));
+    if (*text) {
+        lv_obj_remove_flag(_shade, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(_shade, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 void GalleryView::release_all()
@@ -122,7 +163,7 @@ void GalleryView::show(const Gallery &gallery, int shown)
             }
         }
     }
-    lv_label_set_text(_title, center ? center->label.c_str() : "");
+    set_title(center ? center->label.c_str() : "");
     poll();
 }
 

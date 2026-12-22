@@ -30,10 +30,12 @@ public:
 private:
     void release_all();
     void set_center(void *picture);
+    void set_title(const char *text);
 
     Pictures _pictures;
     int _side;
     lv_obj_t *_image;
+    lv_obj_t *_shade;
     lv_obj_t *_title;
     lv_obj_t *_track;                        // Where one is, at the right edge while turning
     int _shown = -1;

@@ -222,6 +222,14 @@ void fill_menu(lv_obj_t *page)
 
 // --- the main screen -------------------------------------------------------------------------------------
 
+// Something came that no app could draw. Firmware from before it could tell never says so
+bool unreadable()
+{
+    bos_xlinx_scene_info_t info;
+    bos_xlinx_scene_info(&info);
+    return !strcmp(info.type, "unreadable");
+}
+
 void redraw(const bos_xlinx_status_t &status)
 {
     if (drawable()) {
@@ -234,6 +242,10 @@ void redraw(const bos_xlinx_status_t &status)
         s_view->message("Not set up", "Run tools/bonobos.py xlinx on a computer");
     } else if (!status.connected) {
         s_view->message("Not connected", status.device_id);
+    } else if (unreadable()) {
+        xlinx::Scene scene;
+        scene.unreadable = true;
+        s_view->show(scene);
     } else if (status.bound_app_id[0]) {
         s_view->message(status.bound_app_id, status.device_id);
     } else {

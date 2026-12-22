@@ -276,6 +276,8 @@ void SceneView::show(const Scene &scene)
     } else if (scene.value) {
         only(_value_page);
         show_value(*scene.value, scene.shown_value);
+    } else if (scene.unreadable) {
+        message("Can't show this", "It came damaged or too long");
     }
     const bool away = (scene.rows && scene.rows->app_away) || (scene.panel && scene.panel->app_away) ||
                       (scene.value && scene.value->app_away);
