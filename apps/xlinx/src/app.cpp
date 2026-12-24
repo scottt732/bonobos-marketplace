@@ -383,8 +383,16 @@ void draw_main(const bos_xlinx_status_t &status, bool changed)
     }
 }
 
+// For what plays, whatever the screen shows: the engine finds out what that is, and says so in a notice
+void two_fingers(bos_two_fingers_t what)
+{
+    wake_code();
+    bos_xlinx_press(what == BOS_TWO_FINGERS_TAP ? "two_tap" : what == BOS_TWO_FINGERS_LEFT ? "two_left" : "two_right");
+}
+
 void on_start()
 {
+    bos_two_fingers(bos_self, two_fingers);
     bos_stay(bos_self, true);               // Keep watching for a scene while closed
 }
 
