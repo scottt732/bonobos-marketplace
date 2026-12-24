@@ -29,6 +29,14 @@ constexpr int PANEL_ENTRIES = 2;        // To see without scrolling, however lon
 int panel_top(int side);
 int panel_gap(int side);
 int panel_row(int side);                // The height of an entry
+
+// How an entry is drawn: `Icon` has words as well. `Alone` is only a picture, and those next to each other share a line.
+enum class EntryLook { Words, Icon, Alone };
+constexpr int ALONE_IN_LINE = 4;
+// How many entries each line has, from the top
+std::vector<int> panel_line_sizes(const std::vector<EntryLook> &looks);
+// How wide and high a button is that shares its line
+int panel_button(int side, int in_line);
 // How many lines of text there is room for, or 0. `whole`: as many as can be seen, whatever that does to the entries.
 int panel_lines(int side, int title_height, int line_height, int entries, bool whole);
 

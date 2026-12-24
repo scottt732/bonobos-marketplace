@@ -408,34 +408,70 @@ void SceneView::show_rows(const Rows &rows, int shown)
     }
 }
 
+EntryLook SceneView::look_of(const PanelEntry &entry) const
+{
+    char text[4];
+    if (entry.icon.empty() || !_fonts.icon || !_fonts.icon(entry.icon.c_str(), text)) {
+        return EntryLook::Words;
+    }
+    return entry.icon_alone ? EntryLook::Alone : EntryLook::Icon;
+}
+
 void SceneView::build_entries(const Panel &panel)
 {
-    for (const Entry &e : _entries) {
-        lv_obj_delete(e.row);
+    for (size_t i = 0; i < _entries.size(); ++i) {
+        if (i == 0 || _entries[i].line != _entries[i - 1].line) {
+            lv_obj_delete(_entries[i].line);
+        }
     }
     _entries.clear();
+    std::vector<EntryLook> looks;
     for (const PanelEntry &is : panel.entries) {
-        Entry e;
-        e.is = is;
-        e.row = plain(_panel_page);
-        lv_obj_set_size(e.row, _side * 3 / 4, panel_row(_side));
-        lv_obj_set_style_bg_opa(e.row, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(e.row, LV_RADIUS_CIRCLE, 0);
-        if (!is.id.empty() && is.id.front() == '@') {   // The engine's own, not the page's: set apart
-            lv_obj_set_style_margin_top(e.row, _entries.empty() ? 0 : 2 * panel_gap(_side), 0);
-            lv_obj_set_style_border_width(e.row, 2, 0);
-            lv_obj_set_style_border_color(e.row, lv_color_hex(_colors.quiet), 0);
-            lv_obj_set_style_border_opa(e.row, LV_OPA_50, 0);
+        looks.push_back(look_of(is));
+    }
+    const std::vector<int> sizes = panel_line_sizes(looks);
+    size_t at = 0;
+    for (const int size : sizes) {
+        lv_obj_t *line = nullptr;
+        if (size > 1) {
+            line = plain(_panel_page);
+            lv_obj_set_size(line, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
+            lv_obj_set_style_pad_column(line, 2 * panel_gap(_side), 0);
         }
-        e.label = label(e.row, _fonts.normal, _colors.text, _side / 2);
-        lines(e.label, 1);
-        lv_obj_center(e.label);
-        e.dot = plain(e.row);
-        lv_obj_set_size(e.dot, _side / 26, _side / 26);
-        lv_obj_set_style_radius(e.dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_border_width(e.dot, 2, 0);
-        lv_obj_align(e.dot, LV_ALIGN_RIGHT_MID, -_side / 20, 0);
-        _entries.push_back(e);
+        for (int i = 0; i < size; ++i, ++at) {
+            Entry e;
+            e.is = panel.entries[at];
+            e.look = looks[at];
+            e.row = plain(line ? line : _panel_page);
+            e.line = line ? line : e.row;
+            const int button = panel_button(_side, size);
+            lv_obj_set_size(e.row, line ? button : _side * 3 / 4, line ? button : panel_row(_side));
+            lv_obj_set_style_bg_opa(e.row, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(e.row, LV_RADIUS_CIRCLE, 0);
+            if (!e.is.id.empty() && e.is.id.front() == '@') {   // The engine's own, not the page's: set apart
+                lv_obj_set_style_margin_top(e.row, _entries.empty() ? 0 : 2 * panel_gap(_side), 0);
+                lv_obj_set_style_border_width(e.row, 2, 0);
+                lv_obj_set_style_border_color(e.row, lv_color_hex(_colors.quiet), 0);
+                lv_obj_set_style_border_opa(e.row, LV_OPA_50, 0);
+            }
+            e.label = label(e.row, _fonts.normal, _colors.text, _side / 2);
+            lines(e.label, 1);
+            lv_obj_center(e.label);
+            set_hidden(e.label, e.look == EntryLook::Alone);
+            e.icon = label(e.row, e.look == EntryLook::Alone ? _fonts.icons_large : _fonts.icons, _colors.text, LV_SIZE_CONTENT);
+            if (e.look == EntryLook::Alone) {
+                lv_obj_center(e.icon);
+            } else {
+                lv_obj_align(e.icon, LV_ALIGN_LEFT_MID, _side / 24, 0);
+            }
+            e.dot = plain(e.row);
+            lv_obj_set_size(e.dot, _side / 26, _side / 26);
+            lv_obj_set_style_radius(e.dot, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_border_width(e.dot, 2, 0);
+            lv_obj_align(e.dot, LV_ALIGN_RIGHT_MID, -_side / 20, 0);
+            _entries.push_back(e);
+        }
     }
 }
 
@@ -484,10 +520,17 @@ void SceneView::lay_out_text()
         return;
     }
     lv_obj_update_layout(_panel_page);
+    int count_lines = 0, taller = 0;
+    for (size_t i = 0; i < _entries.size(); ++i) {
+        if (i == 0 || _entries[i].line != _entries[i - 1].line) {
+            taller += count_lines < PANEL_ENTRIES ? static_cast<int>(lv_obj_get_height(_entries[i].line)) - panel_row(_side) : 0;
+            ++count_lines;
+        }
+    }
     const auto room = [&] {
         const bool title = !lv_obj_has_flag(_panel_title, LV_OBJ_FLAG_HIDDEN);
-        return panel_lines(_side, title ? lv_obj_get_height(_panel_title) : 0, line_height(_panel_text),
-                           static_cast<int>(_entries.size()), _panel_whole);
+        return panel_lines(_side, (title ? lv_obj_get_height(_panel_title) : 0) + taller, line_height(_panel_text),
+                           count_lines, _panel_whole);
     };
     int count = room();
     if (count == 0 && lv_obj_get_height(_panel_title) > line_height(_panel_title)) {
@@ -510,7 +553,7 @@ void SceneView::show_panel(const Panel &panel, int shown)
 
     bool same = panel.entries.size() == _entries.size();
     for (size_t i = 0; same && i < _entries.size(); ++i) {
-        same = _entries[i].is.id == panel.entries[i].id;
+        same = _entries[i].is.id == panel.entries[i].id && _entries[i].look == look_of(panel.entries[i]);
     }
     if (!same) {
         build_entries(panel);
@@ -522,7 +565,11 @@ void SceneView::show_panel(const Panel &panel, int shown)
         lv_label_set_text(e.label, e.is.label.c_str());
         lv_obj_set_style_bg_color(e.row, lv_color_hex(static_cast<int>(i) == shown ? _colors.accent : _colors.surface), 0);
         lv_obj_set_style_opa(e.row, e.is.enabled ? LV_OPA_COVER : LV_OPA_40, 0);
-        set_hidden(e.dot, !e.is.on);
+        if (e.look != EntryLook::Words) {
+            char text[4];
+            lv_label_set_text(e.icon, _fonts.icon(e.is.icon.c_str(), text) ? text : "");
+        }
+        set_hidden(e.dot, !e.is.on || e.look == EntryLook::Alone);      // Alone, the picture is of the state already
         lv_obj_set_style_border_color(e.dot, lv_color_hex(on ? _colors.accent : _colors.quiet), 0);
         lv_obj_set_style_bg_color(e.dot, lv_color_hex(_colors.accent), 0);
         lv_obj_set_style_bg_opa(e.dot, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
@@ -540,7 +587,7 @@ void SceneView::show_panel(const Panel &panel, int shown)
     }
     if (shown >= 0 && static_cast<size_t>(shown) < _entries.size()) {
         lv_obj_update_layout(_panel_page);
-        lv_obj_scroll_to_view(_entries[static_cast<size_t>(shown)].row, LV_ANIM_OFF);
+        lv_obj_scroll_to_view(_entries[static_cast<size_t>(shown)].line, LV_ANIM_OFF);
     }
 }
 

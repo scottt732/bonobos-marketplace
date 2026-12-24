@@ -21,13 +21,13 @@ xlinx::Pictures pictures()
 
 xlinx::Fonts fonts()
 {
-    return {bos_font(20), bos_font(26), bos_font(36)};
+    return {bos_font(20), bos_font(26), bos_font(36), bos_font_icons(32), bos_font_icons(44), bos_icon};
 }
 
 // The menu's page has less room
 xlinx::Fonts menu_fonts()
 {
-    return {bos_font(20), bos_font(24), bos_font(30)};
+    return {bos_font(20), bos_font(24), bos_font(30), bos_font_icons(28), bos_font_icons(40), bos_icon};
 }
 
 void touched(const char *gesture, const char *target)
@@ -175,9 +175,16 @@ xlinx::Scene read_scene()
         to.app_away = panel.app_away;
         bos_xlinx_entry_t entry;
         for (int i = 0; i < panel.count && bos_xlinx_entry(i, &entry); ++i) {
-            to.entries.push_back({entry.id, entry.label, std::nullopt, entry.enabled});
+            xlinx::PanelEntry &added = to.entries.emplace_back();
+            added.id = entry.id;
+            added.label = entry.label;
+            added.enabled = entry.enabled;
             if (entry.has_state) {
-                to.entries.back().on = entry.on;
+                added.on = entry.on;
+            }
+            char icon[49];
+            if (bos_xlinx_entry_icon(i, icon, &added.icon_alone)) {
+                added.icon = icon;
             }
         }
     } else if (bos_xlinx_value(&value)) {

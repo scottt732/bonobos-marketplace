@@ -84,6 +84,14 @@ static void panels()
         CHECK(panel_lines(side, 0, line, 5, false) > lines);
     }
     CHECK(panel_lines(466, 72, 30, 5, false) == 3 && panel_lines(362, 72, 30, 5, false) == 2);
+    using L = EntryLook;
+    CHECK((panel_line_sizes({L::Alone, L::Alone, L::Alone, L::Icon, L::Alone, L::Words}) == std::vector<int>{3, 1, 1, 1}));
+    CHECK((panel_line_sizes({L::Alone, L::Alone, L::Alone, L::Alone, L::Alone}) == std::vector<int>{4, 1}));
+    CHECK(panel_line_sizes({}).empty());
+    for (int in_line = 2; in_line <= ALONE_IN_LINE; ++in_line) {        // no wider than an entry
+        CHECK(in_line * panel_button(466, in_line) + (in_line - 1) * 2 * panel_gap(466) <= 466 * 3 / 4);
+        CHECK(panel_button(466, in_line) >= panel_row(466));
+    }
     CHECK(panel_lines(240, 72, 30, 5, false) == 0);
     CHECK(panel_lines(100, 500, 0, 5, true) == 0);
 }

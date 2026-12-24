@@ -64,6 +64,26 @@ int panel_row(int side)
     return side / 7;
 }
 
+std::vector<int> panel_line_sizes(const std::vector<EntryLook> &looks)
+{
+    std::vector<int> sizes;
+    for (size_t i = 0; i < looks.size(); ++i) {
+        const bool joins = i > 0 && looks[i] == EntryLook::Alone && looks[i - 1] == EntryLook::Alone;
+        if (joins && sizes.back() < ALONE_IN_LINE) {
+            ++sizes.back();
+        } else {
+            sizes.push_back(1);
+        }
+    }
+    return sizes;
+}
+
+int panel_button(int side, int in_line)
+{
+    const int width = side * 3 / 4 - (in_line - 1) * 2 * panel_gap(side);
+    return std::min(width / in_line, panel_row(side) * 4 / 3);
+}
+
 int panel_lines(int side, int title_height, int line_height, int entries, bool whole)
 {
     int room = side * 5 / 6 - panel_top(side);      // Below that the glass is too narrow for an entry

@@ -16,6 +16,10 @@ struct Fonts {
     const lv_font_t *small = nullptr;       // About 18
     const lv_font_t *normal = nullptr;      // About 24
     const lv_font_t *large = nullptr;       // About 34
+    // Pictures, for a device that says "icons": true, such as those of xlinx_icons. NULL: words only
+    const lv_font_t *icons = nullptr;       // About 32
+    const lv_font_t *icons_large = nullptr; // About 44
+    bool (*icon)(const char *name, char text[4]) = nullptr;     // What to write in them, or false if there is none
 };
 
 // What to draw in, as 0xRRGGBB
@@ -76,6 +80,7 @@ private:
     void show_panel(const Panel &panel, int shown);
     void show_value(const Value &value, double shown);
     void show_notice(const std::optional<Notice> &notice);
+    EntryLook look_of(const PanelEntry &entry) const;
     void build_entries(const Panel &panel);
     void lay_out_panel();
     void lay_out_text();
@@ -101,8 +106,9 @@ private:
 
     lv_obj_t *_panel_title, *_panel_text;
     struct Entry {
-        lv_obj_t *row, *label, *dot;
+        lv_obj_t *line, *row, *label, *dot, *icon;
         PanelEntry is;
+        EntryLook look;
     };
     std::vector<Entry> _entries;
     std::string _panel_about;               // To keep the scroll position while it is about the same thing
