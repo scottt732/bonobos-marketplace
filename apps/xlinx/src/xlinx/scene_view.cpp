@@ -260,9 +260,7 @@ void SceneView::tapped(lv_point_t point)
             around = {std::min(around.x1, area.x1), std::min(around.y1, area.y1), std::max(around.x2, area.x2),
                       std::max(around.y2, area.y2)};
             if (point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 && point.y <= area.y2) {
-                if (e.is.enabled) {
-                    _input.gesture("tap", e.is.id.c_str());
-                }
+                _input.gesture("tap", e.is.id.c_str());     // Also a dim one: the engine says why nothing happens
                 return;
             }
         }
