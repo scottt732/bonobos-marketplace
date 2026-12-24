@@ -24,6 +24,15 @@ std::optional<int> row_at(int y, int side);
 // The middle of the row `offset` from the selected one, from the middle of the screen
 int row_y(int offset, int side);
 
+// The sign that a message waits: a disc where the scene has nothing else. That is up to the left, and above the title
+// of a panel.
+struct Disc {
+    int x, y, radius;
+};
+Disc bell(int side, bool panel);
+// Whether a finger there is meant for it, which is more than what is drawn
+bool on_bell(int x, int y, int side, bool panel);
+
 // A panel is a column: title, text, entries
 constexpr int PANEL_ENTRIES = 2;        // To see without scrolling, however long the text is
 int panel_top(int side);

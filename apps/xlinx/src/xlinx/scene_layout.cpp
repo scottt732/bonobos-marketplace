@@ -140,4 +140,19 @@ int permille(const Value &value, double shown)
     return static_cast<int>(std::lround(std::clamp((shown - value.min) / (value.max - value.min), 0.0, 1.0) * 1000));
 }
 
+Disc bell(int side, bool panel)
+{
+    if (panel) {
+        return {side / 2, side * 7 / 100, side / 22};
+    }
+    return {side * 21 / 100, side * 235 / 1000, side / 22};
+}
+
+bool on_bell(int x, int y, int side, bool panel)
+{
+    const Disc at = bell(side, panel);
+    const int dx = x - at.x, dy = y - at.y, reach = side / 11;
+    return dx * dx + dy * dy <= reach * reach;
+}
+
 } // namespace xlinx

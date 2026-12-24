@@ -45,6 +45,7 @@ struct Scene {
     std::optional<Panel> panel;
     std::optional<Value> value;
     std::optional<Notice> notice;
+    std::optional<Waiting> waiting;
     bool unreadable = false;                // Something came that can't be shown: DeviceState::unreadable
     int shown = -1;
     double shown_value = 0;
@@ -80,6 +81,9 @@ private:
     void show_panel(const Panel &panel, int shown);
     void show_value(const Value &value, double shown);
     void show_notice(const std::optional<Notice> &notice);
+    void show_waiting(const std::optional<Waiting> &waiting);
+    void hide_notice();
+    bool tapped_over(lv_point_t point);
     EntryLook look_of(const PanelEntry &entry) const;
     void build_entries(const Panel &panel);
     void lay_out_panel();
@@ -123,7 +127,12 @@ private:
     lv_obj_t *_message_title, *_message_text;
     lv_obj_t *_code = nullptr;              // Once a message had an address
 
-    lv_obj_t *_notice, *_notice_text;
+    lv_obj_t *_bell, *_bell_icon;
+    std::string _bell_opens;                // What a tap on it is for, while it is there
+
+    lv_obj_t *_notice, *_notice_icon, *_notice_text;
+    std::string _notice_opens;
+    std::optional<uint32_t> _notice_gone;   // When one that could be tapped went away
     std::string _noticed;                   // The last notice shown
     uint32_t _notice_since = 0;
     lv_obj_t *_page = nullptr;

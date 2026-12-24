@@ -13,6 +13,8 @@ namespace xlinx {
 namespace {
 
 constexpr uint32_t NOTICE_MS = 2500;
+constexpr uint32_t NOTICE_OPENS_MS = 5000;      // One to press stays as long as the engine keeps it, and no longer
+constexpr uint32_t NOTICE_LATE_MS = 300;        // A finger was on its way as it went
 
 lv_obj_t *plain(lv_obj_t *parent)
 {
@@ -172,7 +174,20 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     _message_text = label(_message_page, fonts.small, _colors.quiet, side * 2 / 3);
     lines(_message_text, 2);
 
+    _bell = plain(screen);
+    lv_obj_set_size(_bell, 2 * bell(side, false).radius, 2 * bell(side, false).radius);
+    lv_obj_set_style_radius(_bell, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(_bell, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(_bell, 2, 0);
+    lv_obj_set_style_border_color(_bell, lv_color_black(), 0);      // Also seen on a picture of its color
+    _bell_icon = label(_bell, fonts.icons, 0x000000, LV_SIZE_CONTENT);
+    lv_obj_center(_bell_icon);
+    lv_obj_add_flag(_bell, LV_OBJ_FLAG_HIDDEN);
+
     _notice = plain(screen);
+    lv_obj_set_flex_flow(_notice, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(_notice, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(_notice, side / 46, 0);
     lv_obj_set_size(_notice, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_color(_notice, lv_color_hex(_colors.surface), 0);
     lv_obj_set_style_bg_opa(_notice, LV_OPA_COVER, 0);
@@ -183,6 +198,7 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     lv_obj_set_style_pad_top(_notice, side / 40, 0);
     lv_obj_set_style_pad_bottom(_notice, side / 40, 0);
     lv_obj_align(_notice, LV_ALIGN_BOTTOM_MID, 0, -side * 2 / 9);  // Above a gallery's title
+    _notice_icon = label(_notice, fonts.icons, _colors.text, LV_SIZE_CONTENT);
     _notice_text = label(_notice, fonts.small, _colors.text, LV_SIZE_CONTENT);
     lv_label_set_long_mode(_notice_text, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_max_width(_notice_text, side * 3 / 5, 0);
@@ -233,8 +249,41 @@ void SceneView::on_event(lv_event_t *event)
     }
 }
 
+// On what lies over the scene: then it isn't for the scene
+bool SceneView::tapped_over(lv_point_t point)
+{
+    const bool shown = !lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN);
+    const bool late = _notice_gone && lv_tick_elaps(*_notice_gone) < NOTICE_LATE_MS;
+    if (shown || late) {
+        lv_area_t at;
+        lv_obj_get_coords(_notice, &at);
+        const int more = _notice_opens.empty() ? 0 : _side / 30;
+        if (point.x >= at.x1 - more && point.x <= at.x2 + more && point.y >= at.y1 - more && point.y <= at.y2 + more) {
+            if (!_notice_opens.empty()) {
+                const std::string target = _notice_opens;
+                hide_notice();              // Pressed, and said so at once
+                _notice_gone.reset();
+                _input.gesture("tap", target.c_str());
+            }
+            return true;
+        }
+    }
+    if (!lv_obj_has_flag(_bell, LV_OBJ_FLAG_HIDDEN) && !_bell_opens.empty()) {
+        lv_area_t at;
+        lv_obj_get_coords(_screen, &at);
+        if (on_bell(point.x - at.x1, point.y - at.y1, _side, _page == _panel_page)) {
+            _input.gesture("tap", _bell_opens.c_str());
+            return true;
+        }
+    }
+    return false;
+}
+
 void SceneView::tapped(lv_point_t point)
 {
+    if (tapped_over(point)) {
+        return;
+    }
     if (_page == _rows_page) {
         // Only the row in the middle is chosen; a tap on another brings it there
         lv_area_t at;                       // The view may be a part of the screen, such as a menu's page
@@ -330,6 +379,9 @@ void SceneView::show(const Scene &scene)
     const bool away = (scene.rows && scene.rows->app_away) || (scene.panel && scene.panel->app_away) ||
                       (scene.value && scene.value->app_away);
     lv_obj_set_style_opa(_page ? _page : _gallery_page, away ? LV_OPA_40 : LV_OPA_COVER, 0);
+    const auto opens_it = [&](const PanelEntry &entry) { return scene.waiting && entry.id == scene.waiting->opens; };
+    const bool has_entry = scene.panel && std::any_of(scene.panel->entries.begin(), scene.panel->entries.end(), opens_it);
+    show_waiting(has_entry ? std::nullopt : scene.waiting);     // One way in is enough
     show_notice(scene.notice);
 }
 
@@ -361,7 +413,9 @@ void SceneView::message(const char *title, const char *text, const char *address
     lv_obj_align(_message_text, LV_ALIGN_CENTER, 0, coded ? _side * 34 / 100 : _side / 14);
     lv_label_set_text(_message_title, title);
     lv_label_set_text(_message_text, text);
-    lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
+    hide_notice();
+    _notice_gone.reset();
+    show_waiting(std::nullopt);
 }
 
 // True if the message page now has a code of this address
@@ -617,13 +671,52 @@ void SceneView::picture(const std::string &address)
     poll();
 }
 
+void SceneView::show_waiting(const std::optional<Waiting> &waiting)
+{
+    set_hidden(_bell, !waiting);
+    if (!waiting) {
+        return;
+    }
+    _bell_opens = waiting->opens;
+    const Disc at = bell(_side, _page == _panel_page);
+    lv_obj_set_pos(_bell, at.x - at.radius, at.y - at.radius);
+    lv_obj_set_style_bg_color(_bell, lv_color_hex(waiting->urgent ? _colors.danger : _colors.accent), 0);
+    char text[4];
+    const bool drawn = _fonts.icon && _fonts.icon(waiting->urgent ? "bell-ringing" : "bell", text);
+    lv_label_set_text(_bell_icon, drawn ? text : "!");
+}
+
+void SceneView::hide_notice()
+{
+    if (!lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
+        if (!_notice_opens.empty()) {
+            _notice_gone = lv_tick_get();
+        }
+    }
+}
+
 void SceneView::show_notice(const std::optional<Notice> &notice)
 {
+    if (!notice && !_notice_opens.empty()) {
+        hide_notice();                      // There is nothing to open any more
+    }
     if (!notice || notice->id == _noticed) {
         return;
     }
     _noticed = notice->id;
     _notice_since = lv_tick_get();
+    _notice_gone.reset();
+    _notice_opens = notice->opens;
+    const bool opens = !notice->opens.empty();
+    char icon[4];
+    const bool drawn = opens && _fonts.icon && _fonts.icon("bell", icon);
+    lv_label_set_text(_notice_icon, drawn ? icon : "");
+    set_hidden(_notice_icon, !drawn);
+    // Filled, it is something to press; with only an edge, something to read
+    lv_obj_set_style_bg_color(_notice, lv_color_hex(opens ? _colors.accent : _colors.surface), 0);
+    lv_obj_set_style_text_color(_notice_text, lv_color_hex(opens ? 0x000000 : _colors.text), 0);
+    lv_obj_set_style_text_color(_notice_icon, lv_color_hex(opens ? 0x000000 : _colors.text), 0);
     lv_label_set_text(_notice_text, notice->text.c_str());
     lv_obj_set_style_border_color(_notice, lv_color_hex(notice->ok ? _colors.accent : _colors.danger), 0);
     lv_obj_remove_flag(_notice, LV_OBJ_FLAG_HIDDEN);
@@ -647,8 +740,8 @@ void SceneView::poll()
             lv_image_set_src(_backdrop, ready);
         }
     }
-    if (!lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN) && lv_tick_elaps(_notice_since) >= NOTICE_MS) {
-        lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
+    if (!lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN) && lv_tick_elaps(_notice_since) >= (_notice_opens.empty() ? NOTICE_MS : NOTICE_OPENS_MS)) {
+        hide_notice();
     }
 }
 

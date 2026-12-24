@@ -141,6 +141,26 @@ template<typename List> void read_numbers(const bos_xlinx_scene_info_t &info, co
     out.app_away = info.app_away;
 }
 
+std::optional<xlinx::Notice> read_notice()
+{
+    bos_xlinx_notice_t notice;
+    if (!bos_xlinx_notice(&notice)) {
+        return std::nullopt;
+    }
+    char opens[64];
+    return xlinx::Notice{notice.id, notice.text, notice.ok, bos_xlinx_notice_opens(opens) ? opens : ""};
+}
+
+// Not for the menu, where a message is an entry
+std::optional<xlinx::Waiting> read_waiting()
+{
+    bos_xlinx_waiting_t waiting;
+    if (!bos_xlinx_waiting(&waiting)) {
+        return std::nullopt;
+    }
+    return xlinx::Waiting{waiting.count, waiting.urgent, waiting.opens};
+}
+
 xlinx::Scene read_scene()
 {
     static bos_xlinx_panel_t panel;
@@ -148,10 +168,7 @@ xlinx::Scene read_scene()
     bos_xlinx_scene_info(&info);
     xlinx::Scene out;
     out.shown = info.selected_index;
-    bos_xlinx_notice_t notice;
-    if (bos_xlinx_notice(&notice)) {
-        out.notice = xlinx::Notice{notice.id, notice.text, notice.ok};
-    }
+    out.notice = read_notice();
     bos_xlinx_list_t list;
     bos_xlinx_value_t value;
     bos_xlinx_item_t item;
@@ -304,6 +321,7 @@ void redraw(const bos_xlinx_status_t &status)
     if (drawable() && !s_cut_off) {
         s_code_title = nullptr;
         s_drawn = read_scene();
+        s_drawn->waiting = read_waiting();
         s_view->show(*s_drawn);
         return;
     }
@@ -336,9 +354,8 @@ void redraw(const bos_xlinx_status_t &status)
 // The scene is the menu's, but something to say is seen wherever someone looks
 void redraw_notice()
 {
-    bos_xlinx_notice_t notice;
-    if (bos_xlinx_notice(&notice)) {
-        s_drawn->notice = xlinx::Notice{notice.id, notice.text, notice.ok};
+    if (const std::optional<xlinx::Notice> notice = read_notice()) {
+        s_drawn->notice = notice;
         s_view->show(*s_drawn);
     }
 }
