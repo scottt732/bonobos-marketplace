@@ -20,7 +20,8 @@ static void set_number(lv_obj_t *obj, lv_style_prop_t prop, int32_t value)
     lv_obj_set_local_style_prop(obj, prop, {.num = value}, 0);
 }
 
-GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text) : _pictures(pictures), _side(side)
+GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text, Marks marks)
+    : _pictures(pictures), _side(side), _text(text), _marks(marks)
 {
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
@@ -77,6 +78,23 @@ GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t
     lv_obj_set_style_text_color(_away, lv_color_hex(text), 0);
     lv_obj_center(_away);
     lv_obj_add_flag(_away, LV_OBJ_FLAG_HIDDEN);
+
+    _mark = lv_obj_create(screen);
+    lv_obj_remove_style_all(_mark);
+    lv_obj_remove_flag(_mark, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(_mark, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(_mark, side / 9, side / 9);
+    lv_obj_set_style_radius(_mark, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(_mark, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(_mark, side / 116, 0);
+    lv_obj_align(_mark, LV_ALIGN_TOP_MID, 0, side / 14);
+    lv_obj_add_flag(_mark, LV_OBJ_FLAG_HIDDEN);
+    _mark_icon = lv_label_create(_mark);
+    lv_label_set_text(_mark_icon, "");
+    if (marks.font) {
+        lv_obj_set_style_text_font(_mark_icon, marks.font, 0);
+    }
+    lv_obj_center(_mark_icon);
 }
 
 GalleryView::~GalleryView()
@@ -122,6 +140,24 @@ void GalleryView::set_center(void *picture)
     if (image) {
         lv_obj_add_flag(_blur, LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+// The disc has a rim of the other color, so that it can be seen on any picture
+void GalleryView::set_mark(const GalleryItem *item)
+{
+    const bool on = item && item->on.value_or(false);
+    if (!on && !(item && item->state == "aside")) {
+        lv_obj_add_flag(_mark, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    const lv_color_t dark = lv_color_black(), light = lv_color_hex(_text);
+    lv_obj_set_style_bg_color(_mark, on ? lv_color_hex(_marks.on) : dark, 0);
+    lv_obj_set_style_border_color(_mark, on ? dark : light, 0);
+    lv_obj_set_style_text_color(_mark_icon, on ? dark : light, 0);
+    char text[4] = "";
+    const bool drawn = _marks.icon && _marks.icon(on ? "check" : "x", text);
+    lv_label_set_text(_mark_icon, drawn ? text : "");
+    lv_obj_remove_flag(_mark, LV_OBJ_FLAG_HIDDEN);
 }
 
 // Two lines at most, with the shade as high as they need
@@ -172,7 +208,6 @@ void GalleryView::show(const Gallery &gallery, int shown)
     } else if (!at) {
         lv_obj_add_flag(_track, LV_OBJ_FLAG_HIDDEN);
     }
-    lv_obj_set_style_image_opa(_image, gallery.app_away || gallery.loading ? LV_OPA_40 : LV_OPA_COVER, 0);
     lv_label_set_text(_away, gallery.app_away ? "Away" : "Loading...");
     if (gallery.app_away || gallery.loading) {
         lv_obj_remove_flag(_away, LV_OBJ_FLAG_HIDDEN);
@@ -187,6 +222,9 @@ void GalleryView::show(const Gallery &gallery, int shown)
         }
     }
     const GalleryItem *center = l.center >= 0 ? &gallery.items[l.center] : nullptr;
+    const bool aside = center && center->state == "aside" && !center->on.value_or(false);
+    lv_obj_set_style_image_opa(_image, gallery.app_away || gallery.loading || aside ? LV_OPA_40 : LV_OPA_COVER, 0);
+    set_mark(center);
     const std::string center_address = center ? center->image : "";
     if (center_address != _center_address) {
         set_center(nullptr);

@@ -16,10 +16,17 @@ struct Pictures {
     void (*release)(void *picture);
 };
 
+// How to draw the mark of a picture. Without icons it is a full disc or an empty one.
+struct Marks {
+    uint32_t on = 0x3D9BFF;                  // The disc of one that is on
+    const lv_font_t *font = nullptr;
+    bool (*icon)(const char *name, char text[4]) = nullptr;
+};
+
 // The gallery scene on a round screen. Call every function on the LVGL task.
 class GalleryView {
 public:
-    GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text = 0xFFFFFF);
+    GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text = 0xFFFFFF, Marks marks = {});
     ~GalleryView();
     GalleryView(const GalleryView &) = delete;
     GalleryView &operator=(const GalleryView &) = delete;
@@ -32,9 +39,12 @@ private:
     void set_center(void *picture);
     void set_preview(const Preview &preview);
     void set_title(const char *text);
+    void set_mark(const GalleryItem *item);
 
     Pictures _pictures;
     int _side;
+    uint32_t _text;
+    Marks _marks;
     lv_obj_t *_image;
     lv_obj_t *_blur;                         // Behind the picture until it is there, as large as it will be
     lv_draw_buf_t *_blur_pixels = nullptr;
@@ -46,6 +56,7 @@ private:
     std::string _about;
     uint32_t _turned = 0;
     lv_obj_t *_away;
+    lv_obj_t *_mark, *_mark_icon;            // A check for one that is on, a cross for one that was set aside
     std::map<std::string, void *> _loaded;   // By picture address
     std::string _center_address;
     void *_center = nullptr;

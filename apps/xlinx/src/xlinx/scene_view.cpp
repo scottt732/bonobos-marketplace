@@ -108,7 +108,7 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
         lv_obj_set_size(*page, side, side);
         lv_obj_add_flag(*page, LV_OBJ_FLAG_HIDDEN);
     }
-    _gallery = std::make_unique<GalleryView>(_gallery_page, pictures, side, colors.text);
+    _gallery = std::make_unique<GalleryView>(_gallery_page, pictures, side, colors.text, Marks{colors.accent, fonts.icons, fonts.icon});
 
     // A list: the selected row is in the middle, on a band
     _band = plain(_rows_page);

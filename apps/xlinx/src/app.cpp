@@ -158,7 +158,17 @@ xlinx::Scene read_scene()
     if (bos_xlinx_list(&list) && std::strcmp(info.type, "gallery") == 0) {
         read_numbers(info, list, out.gallery.emplace());
         for (int i = 0; i < info.count && bos_xlinx_item(i, &item); ++i) {
-            out.gallery->items.push_back({item.id, item.label, item.image});
+            xlinx::GalleryItem &added = out.gallery->items.emplace_back();
+            added.id = item.id;
+            added.label = item.label;
+            added.image = item.image;
+            bos_xlinx_item_mark_t mark;
+            if (bos_xlinx_item_mark(i, &mark)) {
+                added.state = mark.state;
+                if (mark.has_state) {
+                    added.on = mark.on;
+                }
+            }
         }
     } else if (bos_xlinx_list(&list)) {
         read_numbers(info, list, out.rows.emplace());
