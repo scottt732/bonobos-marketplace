@@ -6,6 +6,7 @@ The official apps for devices with [BonobOS](https://github.com/scottt732/bonobo
 |---|---|
 | Timers | Several kitchen timers at once |
 | Convert | Teaspoons, cups, grams and more |
+| Kit | Every control of [the component kit](https://github.com/scottt732/bonobos/tree/main/sdk/kit), to try in six skins |
 | xlinx | Pictures, lists and videos of websites on the dial. [Needs xlinx](https://github.com/scottt732/bonobos/blob/main/docs/xlinx.md) on a computer |
 
 Devices accept this marketplace from the start. Its key has the code `43D0 4255 47E0 869C`.
