@@ -18,7 +18,7 @@ Devices accept this marketplace from the start. Its key has the code `43D0 4255 
 
 You need [uv](https://docs.astral.sh/uv/getting-started/installation), and a signing key of your own (`./store key`). The
 device asks once before it accepts your key, and takes apps with the same name only after the official ones are removed.
-Allow your computer first: open Settings > Update on the device, and run `./store pair <address of the device>`.
+Allow your computer first: open Settings > System > Update on the device, and run `./store pair <address of the device>`.
 
 ## Work on an app
 
