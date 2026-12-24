@@ -61,6 +61,8 @@ public:
     void message(const char *title, const char *text, const char *address = nullptr);
     // The same with the logo behind it: there is nothing to show yet, but it is alive
     void waiting(const char *title, const char *text);
+    // What is wrong and what helps, which may be a few lines
+    void trouble(const char *title, const char *help);
     void poll();
     // For a view that is a part of something else: no background, and no logo
     void see_through();

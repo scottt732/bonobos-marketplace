@@ -64,10 +64,13 @@ void main_turned(int steps)
 constexpr const char *START = "https://xlinx.net/start", *START_DEVICE = "https://xlinx.net/start?step=device",
                      *START_SHORT = "xlinx.net/start";
 
+constexpr uint32_t CUT_OFF_MS = 5000;
+
 xlinx::SceneView *s_view = nullptr;
 std::optional<xlinx::Scene> s_drawn;        // What the main screen shows
 uint32_t s_version = 0;
 bool s_redraw = false;              // Draw at the next tick whatever the version
+bool s_cut_off = false;             // No connection for so long that the last scene gives way to the reason
 bool s_says_stuck = false;          // The main screen says that the menu is still open
 bool s_front = false;               // Open and not covered by another screen
 bool s_came_forward = false;        // This app brought itself to the front for a scene
@@ -281,7 +284,7 @@ bool unreadable()
 
 void redraw(const bos_xlinx_status_t &status)
 {
-    if (drawable()) {
+    if (drawable() && !s_cut_off) {
         s_code_title = nullptr;
         s_drawn = read_scene();
         s_view->show(*s_drawn);
@@ -297,8 +300,11 @@ void redraw(const bos_xlinx_status_t &status)
         return;
     }
     s_code_title = nullptr;
-    if (!status.connected) {
-        s_view->waiting("Not connected", status.device_id);
+    bos_xlinx_trouble_t trouble;
+    if (bos_xlinx_trouble(&trouble)) {
+        s_view->trouble(trouble.title, trouble.help);
+    } else if (!status.connected) {
+        s_view->waiting("Connecting", status.device_id);
     } else if (unreadable()) {
         xlinx::Scene scene;
         scene.unreadable = true;
@@ -411,6 +417,19 @@ void follow(bool scene)
     s_show_tried = now;
 }
 
+// A short break isn't worth a flicker
+void follow_connection(bool connected)
+{
+    static uint32_t last;
+    const uint32_t now = lv_tick_get();
+    if (connected) {
+        last = now;
+    }
+    const bool cut_off = lv_tick_diff(now, last) > CUT_OFF_MS;
+    s_redraw = s_redraw || cut_off != s_cut_off;
+    s_cut_off = cut_off;
+}
+
 void on_tick()
 {
     bos_xlinx_status_t status;
@@ -420,6 +439,7 @@ void on_tick()
     s_redraw = s_redraw || changed;         // Stays while the main screen has to wait
     follow_menu(changed);
     follow(drawable());
+    follow_connection(status.connected);
     if (s_view) {
         draw_main(status, changed);
         rest_code();

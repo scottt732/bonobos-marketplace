@@ -343,9 +343,21 @@ void SceneView::waiting(const char *title, const char *text)
     }
 }
 
+void SceneView::trouble(const char *title, const char *help)
+{
+    message(title, help);
+    uncut(_message_title);
+    uncut(_message_text);
+    // From the middle up and down, however many lines there are
+    lv_obj_align(_message_title, LV_ALIGN_BOTTOM_MID, 0, -_side * 60 / 100);
+    lv_obj_align(_message_text, LV_ALIGN_TOP_MID, 0, _side * 44 / 100);
+}
+
 void SceneView::message(const char *title, const char *text, const char *address)
 {
     only(_message_page);
+    cut(_message_title, 1);
+    cut(_message_text, 2);
     const bool coded = code(address);
     lv_obj_align(_message_title, LV_ALIGN_CENTER, 0, coded ? -_side * 34 / 100 : -_side / 24);
     lv_obj_align(_message_text, LV_ALIGN_CENTER, 0, coded ? _side * 34 / 100 : _side / 14);
