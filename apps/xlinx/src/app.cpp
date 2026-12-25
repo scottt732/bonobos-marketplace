@@ -224,6 +224,13 @@ xlinx::Scene read_scene()
         to.step = value.step;
         to.value = out.shown_value = value.value;
         to.app_away = value.app_away;
+        bos_xlinx_value_more_t more;
+        if (bos_xlinx_value_more(&more)) {
+            to.caption = more.caption;
+            if (more.has_tap) {
+                to.tap = xlinx::Tap{more.tap_label, more.tap_icon, more.tap_has_state ? std::optional(more.tap_on) : std::nullopt, more.tap_enabled};
+            }
+        }
     }
     return out;
 }

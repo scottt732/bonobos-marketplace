@@ -166,7 +166,11 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     _value_title = label(_value_page, fonts.normal, _colors.text, side * 2 / 3);
     _reading = label(_value_page, fonts.large, _colors.text, side * 3 / 4);
     lines(_reading, 1);
-    lv_obj_align(_value_title, LV_ALIGN_CENTER, 0, -side / 8);
+    _value_caption = label(_value_page, fonts.small, _colors.quiet, side * 3 / 5);
+    cut(_value_caption, 1);
+    lv_obj_align(_value_caption, LV_ALIGN_CENTER, 0, -side / 11);
+    _tap_icon = label(_value_page, fonts.icons ? fonts.icons : fonts.normal, _colors.text, LV_SIZE_CONTENT);
+    lv_obj_align(_tap_icon, LV_ALIGN_CENTER, 0, side * 2 / 9);
     lv_obj_align(_reading, LV_ALIGN_CENTER, 0, side / 12);
 
     _message_title = label(_message_page, fonts.normal, _colors.text, side * 3 / 4);
@@ -647,7 +651,26 @@ void SceneView::show_value(const Value &value, double shown)
 {
     picture(value.image);
     lv_label_set_text(_value_title, value.title.c_str());
-    lines(_value_title, 2);
+    set_hidden(_value_caption, value.caption.empty());
+    if (value.caption.empty()) {
+        lines(_value_title, 2);
+        lv_obj_align(_value_title, LV_ALIGN_CENTER, 0, -_side / 8);
+    } else {
+        // Right above it, whether it has one line or two
+        lv_label_set_text(_value_caption, value.caption.c_str());
+        lv_point_t size;
+        lv_text_get_size(&size, value.title.c_str(), _fonts.normal, 0, lv_obj_get_style_text_line_space(_value_title, LV_PART_MAIN), _side * 2 / 3, LV_TEXT_FLAG_NONE);
+        lines(_value_title, size.y > line_height(_value_title) * 3 / 2 ? 2 : 1);
+        lv_obj_align(_value_title, LV_ALIGN_BOTTOM_MID, 0, -(_side / 2 + _side / 11 + line_height(_value_caption) / 2 + _side / 90));
+    }
+    char sign[4];
+    const bool has_sign = value.tap && _fonts.icon && _fonts.icon(value.tap->icon.c_str(), sign);
+    set_hidden(_tap_icon, !has_sign);
+    if (has_sign) {
+        lv_label_set_text(_tap_icon, sign);
+        lv_obj_set_style_text_color(_tap_icon, lv_color_hex(value.tap->on.value_or(false) ? _colors.accent : _colors.text), 0);
+        lv_obj_set_style_opa(_tap_icon, value.tap->enabled ? LV_OPA_COVER : LV_OPA_40, 0);
+    }
     lv_label_set_text(_reading, reading(value, shown).c_str());
     lv_arc_set_value(_arc, permille(value, shown));
 }

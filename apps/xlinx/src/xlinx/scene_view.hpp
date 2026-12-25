@@ -127,6 +127,7 @@ private:
     lv_obj_t *_message_title, *_message_text;
     lv_obj_t *_code = nullptr;              // Once a message had an address
 
+    lv_obj_t *_value_caption, *_tap_icon;
     lv_obj_t *_bell, *_bell_icon;
     std::string _bell_opens;                // What a tap on it is for, while it is there
 
