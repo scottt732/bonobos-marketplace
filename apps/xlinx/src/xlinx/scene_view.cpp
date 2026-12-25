@@ -647,21 +647,30 @@ void SceneView::show_panel(const Panel &panel, int shown)
     }
 }
 
+void SceneView::lay_out_words(const Value &value)
+{
+    set_hidden(_value_caption, value.caption.empty());
+    if (value.caption.empty()) {
+        cut(_value_title, 2);
+        lv_label_set_text(_value_title, value.title.c_str());
+        lv_obj_align(_value_title, LV_ALIGN_CENTER, 0, -_side / 8);
+        return;
+    }
+    lv_label_set_text(_value_caption, value.caption.c_str());
+    // The title stands right above it, whether it has one line or two
+    uncut(_value_title);
+    lv_label_set_text(_value_title, value.title.c_str());
+    lv_obj_update_layout(_value_title);
+    cut(_value_title, lv_obj_get_height(_value_title) > line_height(_value_title) * 3 / 2 ? 2 : 1);
+    lv_obj_align(_value_title, LV_ALIGN_BOTTOM_MID, 0, -(_side / 2 + _side / 11 + line_height(_value_caption) / 2 + _side / 90));
+}
+
 void SceneView::show_value(const Value &value, double shown)
 {
     picture(value.image);
-    lv_label_set_text(_value_title, value.title.c_str());
-    set_hidden(_value_caption, value.caption.empty());
-    if (value.caption.empty()) {
-        lines(_value_title, 2);
-        lv_obj_align(_value_title, LV_ALIGN_CENTER, 0, -_side / 8);
-    } else {
-        // Right above it, whether it has one line or two
-        lv_label_set_text(_value_caption, value.caption.c_str());
-        lv_point_t size;
-        lv_text_get_size(&size, value.title.c_str(), _fonts.normal, 0, lv_obj_get_style_text_line_space(_value_title, LV_PART_MAIN), _side * 2 / 3, LV_TEXT_FLAG_NONE);
-        lines(_value_title, size.y > line_height(_value_title) * 3 / 2 ? 2 : 1);
-        lv_obj_align(_value_title, LV_ALIGN_BOTTOM_MID, 0, -(_side / 2 + _side / 11 + line_height(_value_caption) / 2 + _side / 90));
+    if (const std::string words = value.title + '\n' + value.caption; words != _value_words) {
+        _value_words = words;               // Not at every turn of the dial
+        lay_out_words(value);
     }
     char sign[4];
     const bool has_sign = value.tap && _fonts.icon && _fonts.icon(value.tap->icon.c_str(), sign);

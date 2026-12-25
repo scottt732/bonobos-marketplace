@@ -79,6 +79,7 @@ private:
     bool code(const char *address);
     void show_rows(const Rows &rows, int shown);
     void show_panel(const Panel &panel, int shown);
+    void lay_out_words(const Value &value);
     void show_value(const Value &value, double shown);
     void show_notice(const std::optional<Notice> &notice);
     void show_waiting(const std::optional<Waiting> &waiting);
@@ -128,6 +129,7 @@ private:
     lv_obj_t *_code = nullptr;              // Once a message had an address
 
     lv_obj_t *_value_caption, *_tap_icon;
+    std::string _value_words;               // What the title and the line below it were laid out for
     lv_obj_t *_bell, *_bell_icon;
     std::string _bell_opens;                // What a tap on it is for, while it is there
 
