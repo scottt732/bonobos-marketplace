@@ -20,8 +20,8 @@ static void set_number(lv_obj_t *obj, lv_style_prop_t prop, int32_t value)
     lv_obj_set_local_style_prop(obj, prop, {.num = value}, 0);
 }
 
-GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text, Marks marks)
-    : _pictures(pictures), _side(side), _text(text), _marks(marks)
+GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text, Marks marks, int width)
+    : _pictures(pictures), _side(side), _width(width > 0 ? width : side), _text(text), _marks(marks)
 {
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
@@ -37,14 +37,14 @@ GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t
     lv_obj_center(_image);
     // Contain, not cover: the image proxy bounds the longer side, so the whole picture shows
     lv_image_set_inner_align(_image, LV_IMAGE_ALIGN_CONTAIN);
-    lv_obj_set_size(_image, side, side);
+    lv_obj_set_size(_image, _width, side);
 
     // Behind the title, so that it can be read on a light picture
     _shade = lv_obj_create(screen);
     lv_obj_remove_style_all(_shade);
     lv_obj_remove_flag(_shade, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(_shade, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_width(_shade, side);
+    lv_obj_set_width(_shade, _width);
     lv_obj_set_style_bg_color(_shade, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(_shade, LV_OPA_COVER, 0);
     lv_obj_set_local_style_prop(_shade, LV_STYLE_BG_GRAD_COLOR, {.color = lv_color_black()}, 0);
@@ -54,7 +54,7 @@ GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t
     lv_obj_align(_shade, LV_ALIGN_BOTTOM_MID, 0, 0);
 
     _title = lv_label_create(screen);
-    lv_obj_set_width(_title, side * 2 / 3);
+    lv_obj_set_width(_title, _width * 2 / 3);
     lv_label_set_long_mode(_title, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(_title, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(_title, lv_color_hex(text), 0);
@@ -65,6 +65,9 @@ GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t
     lv_obj_remove_flag(_track, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(_track, side - side / 23, side - side / 23);
     lv_obj_center(_track);
+    if (_width != side) {                    // At the right edge there too
+        lv_obj_align(_track, LV_ALIGN_RIGHT_MID, -side / 46, 0);
+    }
     lv_arc_set_bg_angles(_track, 360 - TRACK / 2, TRACK / 2);
     for (auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
         lv_obj_set_style_arc_width(_track, side / 58, part);
@@ -114,8 +117,10 @@ void GalleryView::set_preview(const Preview &preview)
         lv_obj_add_flag(_blur, LV_OBJ_FLAG_HIDDEN);
         return;
     }
-    const int64_t w = preview.width, h = preview.height, longer = std::max(w, h);
-    lv_obj_set_size(_blur, std::max<int32_t>(1, w * _side / longer), std::max<int32_t>(1, h * _side / longer));
+    // As the picture will be: whole, and as large as fits
+    const int64_t w = preview.width, h = preview.height;
+    const bool high = w * _side <= h * _width;
+    lv_obj_set_size(_blur, std::max<int32_t>(1, high ? w * _side / h : _width), std::max<int32_t>(1, high ? _side : h * _width / w));
     if (preview.blurhash != _blurhash) {
         _blurhash = preview.blurhash;
         if (!_blur_pixels) {
@@ -241,7 +246,7 @@ void GalleryView::show(const Gallery &gallery, int shown)
     for (int i : l.keep) {                   // Nearest first, so the center starts loading first
         const std::string &address = gallery.items[i].image;
         if (!address.empty() && _loaded.count(address) == 0) {
-            if (void *picture = _pictures.load(address.c_str(), _side)) {
+            if (void *picture = _pictures.load(address.c_str(), std::max(_side, _width))) {
                 _loaded[address] = picture;
             }
         }

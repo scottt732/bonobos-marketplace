@@ -52,9 +52,10 @@ struct Scene {
 };
 
 // Draws any scene on a round screen, and turns touches on it into input. Call everything on the LVGL task.
+// `side` is the screen's height, and its width too unless `width` says otherwise: then the scene is as wide as that.
 class SceneView {
 public:
-    SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side, Colors colors = {});
+    SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side, Colors colors = {}, int width = 0);
     ~SceneView();
     SceneView(const SceneView &) = delete;
     SceneView &operator=(const SceneView &) = delete;
@@ -96,7 +97,7 @@ private:
     Pictures _pictures;
     Fonts _fonts;
     Input _input;
-    int _side;
+    int _side, _width;
     Colors _colors;
 
     lv_obj_t *_idle;                        // The logo, behind the pages

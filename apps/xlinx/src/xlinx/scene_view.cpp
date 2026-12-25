@@ -89,13 +89,15 @@ void set_hidden(lv_obj_t *obj, bool hidden)
 
 } // namespace
 
-SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side, Colors colors)
-    : _screen(screen), _pictures(pictures), _fonts(fonts), _input(input), _side(side), _colors(colors)
+SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side, Colors colors, int width)
+    : _screen(screen), _pictures(pictures), _fonts(fonts), _input(input), _side(side), _width(width > 0 ? width : side),
+      _colors(colors)
 {
+    width = _width;
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     _idle = plain(screen);
-    lv_obj_set_size(_idle, side, side);
+    lv_obj_set_size(_idle, width, side);
     lv_obj_set_style_bg_color(_idle, lv_color_hex(_colors.idle), 0);
     lv_obj_set_style_bg_opa(_idle, LV_OPA_COVER, 0);
     if ((_mark = unpack_mark())) {
@@ -107,29 +109,29 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     lv_obj_t **pages[] = {&_gallery_page, &_rows_page, &_panel_page, &_value_page, &_message_page};
     for (lv_obj_t **page : pages) {
         *page = plain(screen);
-        lv_obj_set_size(*page, side, side);
+        lv_obj_set_size(*page, width, side);
         lv_obj_add_flag(*page, LV_OBJ_FLAG_HIDDEN);
     }
-    _gallery = std::make_unique<GalleryView>(_gallery_page, pictures, side, colors.text, Marks{colors.accent, fonts.icons, fonts.icon});
+    _gallery = std::make_unique<GalleryView>(_gallery_page, pictures, side, colors.text, Marks{colors.accent, fonts.icons, fonts.icon}, width);
 
     // A list: the selected row is in the middle, on a band
     _band = plain(_rows_page);
-    lv_obj_set_size(_band, side - side / 10, 2 * (row_y(1, side) - row_y(2, side) / 4) - side / 40);
+    lv_obj_set_size(_band, width - side / 10, 2 * (row_y(1, side) - row_y(2, side) / 4) - side / 40);
     lv_obj_set_style_bg_color(_band, lv_color_hex(_colors.surface), 0);
     lv_obj_set_style_bg_opa(_band, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(_band, LV_RADIUS_CIRCLE, 0);
     lv_obj_center(_band);
-    _prompt = label(_rows_page, fonts.small, _colors.accent, side / 2);
+    _prompt = label(_rows_page, fonts.small, _colors.accent, width / 2);
     lines(_prompt, 1);
     lv_obj_align(_prompt, LV_ALIGN_TOP_MID, 0, side / 14);
     for (int i = 0; i < 2 * ROWS_EACH_SIDE + 1; ++i) {
         const int offset = i - ROWS_EACH_SIDE, away = std::abs(offset);
-        const int width = away == 0 ? side * 4 / 5 : away == 1 ? side * 7 / 10 : side / 2;
-        _rows[i] = label(_rows_page, away == 0 ? fonts.large : away == 1 ? fonts.normal : fonts.small, away ? _colors.quiet : _colors.text, width);
+        const int room = away == 0 ? width * 4 / 5 : away == 1 ? width * 7 / 10 : width / 2;
+        _rows[i] = label(_rows_page, away == 0 ? fonts.large : away == 1 ? fonts.normal : fonts.small, away ? _colors.quiet : _colors.text, room);
         lines(_rows[i], 1);
         lv_obj_align(_rows[i], LV_ALIGN_CENTER, 0, row_y(offset, side));
     }
-    _empty = label(_rows_page, fonts.normal, _colors.quiet, side * 2 / 3);
+    _empty = label(_rows_page, fonts.normal, _colors.quiet, width * 2 / 3);
     lines(_empty, 1);
     lv_obj_center(_empty);
 
@@ -142,12 +144,12 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     lv_obj_set_flex_flow(_panel_page, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(_panel_page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(_panel_page, panel_gap(side), 0);
-    _panel_title = label(_panel_page, fonts.normal, _colors.text, side * 3 / 5);
-    _panel_text = label(_panel_page, fonts.small, _colors.quiet, side * 3 / 4);
+    _panel_title = label(_panel_page, fonts.normal, _colors.text, width * 3 / 5);
+    _panel_text = label(_panel_page, fonts.small, _colors.quiet, width * 3 / 4);
 
     // A value: an arc around the edge over the dimmed picture
     _backdrop = lv_image_create(_value_page);
-    lv_obj_set_size(_backdrop, side, side);
+    lv_obj_set_size(_backdrop, width, side);
     lv_image_set_inner_align(_backdrop, LV_IMAGE_ALIGN_CONTAIN);
     lv_obj_set_style_image_opa(_backdrop, LV_OPA_40, 0);
     lv_obj_center(_backdrop);
@@ -173,9 +175,9 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     lv_obj_align(_tap_icon, LV_ALIGN_CENTER, 0, side * 2 / 9);
     lv_obj_align(_reading, LV_ALIGN_CENTER, 0, side / 12);
 
-    _message_title = label(_message_page, fonts.normal, _colors.text, side * 3 / 4);
+    _message_title = label(_message_page, fonts.normal, _colors.text, width * 3 / 4);
     lines(_message_title, 1);
-    _message_text = label(_message_page, fonts.small, _colors.quiet, side * 2 / 3);
+    _message_text = label(_message_page, fonts.small, _colors.quiet, width * 2 / 3);
     lines(_message_text, 2);
 
     _bell = plain(screen);
@@ -275,7 +277,7 @@ bool SceneView::tapped_over(lv_point_t point)
     if (!lv_obj_has_flag(_bell, LV_OBJ_FLAG_HIDDEN) && !_bell_opens.empty()) {
         lv_area_t at;
         lv_obj_get_coords(_screen, &at);
-        if (on_bell(point.x - at.x1, point.y - at.y1, _side, _page == _panel_page)) {
+        if (on_bell(point.x - at.x1 - (_width - _side) / 2, point.y - at.y1, _side, _page == _panel_page)) {
             _input.gesture("tap", _bell_opens.c_str());
             return true;
         }
@@ -698,7 +700,7 @@ void SceneView::picture(const std::string &address)
     }
     _backdrop_address = address;
     if (!address.empty()) {
-        _backdrop_picture = _pictures.load(address.c_str(), _side);
+        _backdrop_picture = _pictures.load(address.c_str(), std::max(_side, _width));
     }
     poll();
 }
@@ -711,7 +713,7 @@ void SceneView::show_waiting(const std::optional<Waiting> &waiting)
     }
     _bell_opens = waiting->opens;
     const Disc at = bell(_side, _page == _panel_page);
-    lv_obj_set_pos(_bell, at.x - at.radius, at.y - at.radius);
+    lv_obj_set_pos(_bell, at.x - at.radius + (_width - _side) / 2, at.y - at.radius);     // As in a square in the middle
     lv_obj_set_style_bg_color(_bell, lv_color_hex(waiting->urgent ? _colors.danger : _colors.accent), 0);
     char text[4];
     const bool drawn = _fonts.icon && _fonts.icon(waiting->urgent ? "bell-ringing" : "bell", text);

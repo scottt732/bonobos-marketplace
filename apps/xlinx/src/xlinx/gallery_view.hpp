@@ -10,7 +10,7 @@ namespace xlinx {
 
 // How the view gets pictures; on the knob, knob_picture_*
 struct Pictures {
-    void *(*load)(const char *address, int side);  // side: the screen's, which bounds the picture
+    void *(*load)(const char *address, int side);  // side: the screen's longer one, which bounds the picture
     const lv_image_dsc_t *(*ready)(void *picture);   // NULL while waiting or failed
     bool (*failed)(void *picture);
     void (*release)(void *picture);
@@ -23,10 +23,11 @@ struct Marks {
     bool (*icon)(const char *name, char text[4]) = nullptr;
 };
 
-// The gallery scene on a round screen. Call every function on the LVGL task.
+// The gallery scene on a round screen, or on one that is `width` wide and `side` high. Call every function on the
+// LVGL task.
 class GalleryView {
 public:
-    GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text = 0xFFFFFF, Marks marks = {});
+    GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text = 0xFFFFFF, Marks marks = {}, int width = 0);
     ~GalleryView();
     GalleryView(const GalleryView &) = delete;
     GalleryView &operator=(const GalleryView &) = delete;
@@ -42,7 +43,7 @@ private:
     void set_mark(const GalleryItem *item);
 
     Pictures _pictures;
-    int _side;
+    int _side, _width;
     uint32_t _text;
     Marks _marks;
     lv_obj_t *_image;
