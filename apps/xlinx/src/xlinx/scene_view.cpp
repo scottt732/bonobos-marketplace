@@ -475,6 +475,25 @@ EntryLook SceneView::look_of(const PanelEntry &entry) const
     return entry.icon_alone ? EntryLook::Alone : EntryLook::Icon;
 }
 
+bool SceneView::reads_only(const Entry &e)
+{
+    return e.is.reads && e.look == EntryLook::Words && !e.is.on;
+}
+
+// What is only read says its value last, so that must not be what is cut off: it may have two lines
+bool SceneView::fit_reading(Entry &e)
+{
+    const int before = lv_obj_get_height(e.label);
+    uncut(e.label);
+    lv_obj_update_layout(e.label);
+    const int one = line_height(e.label), count = lv_obj_get_height(e.label) > one * 3 / 2 ? 2 : 1;
+    cut(e.label, count);
+    lv_obj_set_height(e.row, panel_row(_side) + (count - 1) * one);
+    lv_obj_set_style_radius(e.row, panel_row(_side) / 2, 0);
+    lv_obj_update_layout(e.row);
+    return lv_obj_get_height(e.label) != before;
+}
+
 void SceneView::build_entries(const Panel &panel)
 {
     for (size_t i = 0; i < _entries.size(); ++i) {
@@ -513,7 +532,7 @@ void SceneView::build_entries(const Panel &panel)
                 lv_obj_set_style_border_color(e.row, lv_color_hex(_colors.quiet), 0);
                 lv_obj_set_style_border_opa(e.row, LV_OPA_50, 0);
             }
-            e.label = label(e.row, _fonts.normal, _colors.text, _side / 2);
+            e.label = label(e.row, _fonts.normal, _colors.text, reads_only(e) ? _side * 2 / 3 : _side / 2);
             lines(e.label, 1);
             lv_obj_center(e.label);
             set_hidden(e.label, e.look == EntryLook::Alone);
@@ -528,6 +547,9 @@ void SceneView::build_entries(const Panel &panel)
             lv_obj_set_style_radius(e.dot, LV_RADIUS_CIRCLE, 0);
             lv_obj_set_style_border_width(e.dot, 2, 0);
             lv_obj_align(e.dot, LV_ALIGN_RIGHT_MID, -_side / 20, 0);
+            e.about = label(e.row, _fonts.small, _colors.text, LV_SIZE_CONTENT);
+            lv_label_set_text(e.about, "~");
+            lv_obj_align(e.about, LV_ALIGN_RIGHT_MID, -_side / 20 - _side / 26 - _side / 116, 0);
             _entries.push_back(e);
         }
     }
@@ -611,32 +633,40 @@ void SceneView::show_panel(const Panel &panel, int shown)
 
     bool same = panel.entries.size() == _entries.size();
     for (size_t i = 0; same && i < _entries.size(); ++i) {
-        same = _entries[i].is.id == panel.entries[i].id && _entries[i].look == look_of(panel.entries[i]);
+        const PanelEntry &is = panel.entries[i];
+        same = _entries[i].is.id == is.id && _entries[i].look == look_of(is) && _entries[i].is.reads == is.reads;
     }
     if (!same) {
         build_entries(panel);
     }
+    bool other_height = false;
     for (size_t i = 0; i < _entries.size(); ++i) {
         Entry &e = _entries[i];
         e.is = panel.entries[i];
         const bool on = e.is.on.value_or(false);
-        lv_label_set_text(e.label, e.is.label.c_str());
-        lv_obj_set_style_bg_color(e.row, lv_color_hex(static_cast<int>(i) == shown ? _colors.accent : _colors.surface), 0);
+        if (e.is.label != lv_label_get_text(e.label)) {
+            lv_label_set_text(e.label, e.is.label.c_str());
+            other_height = (reads_only(e) && fit_reading(e)) || other_height;
+        }
+        const bool chosen = static_cast<int>(i) == shown;
+        lv_obj_set_style_bg_color(e.row, lv_color_hex(chosen ? _colors.accent : _colors.surface), 0);
         lv_obj_set_style_opa(e.row, e.is.enabled ? LV_OPA_COVER : LV_OPA_40, 0);
         if (e.look != EntryLook::Words) {
             char text[4];
             lv_label_set_text(e.icon, _fonts.icon(e.is.icon.c_str(), text) ? text : "");
         }
         set_hidden(e.dot, !e.is.on || e.look == EntryLook::Alone);      // Alone, the picture is of the state already
-        lv_obj_set_style_border_color(e.dot, lv_color_hex(on ? _colors.accent : _colors.quiet), 0);
-        lv_obj_set_style_bg_color(e.dot, lv_color_hex(_colors.accent), 0);
+        set_hidden(e.about, !on || !e.is.assumed || e.look == EntryLook::Alone);    // Only believed to be on
+        const int colour = chosen ? _colors.text : on ? _colors.accent : _colors.quiet;     // The chosen row has the accent itself
+        lv_obj_set_style_border_color(e.dot, lv_color_hex(colour), 0);
+        lv_obj_set_style_bg_color(e.dot, lv_color_hex(colour), 0);
         lv_obj_set_style_bg_opa(e.dot, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     }
     const std::string about = panel.title + "\n" + panel.text;
     if (about != _panel_about) {
         _panel_scrolled = _panel_whole = false;
     }
-    if (about != _panel_about || !same) {
+    if (about != _panel_about || !same || other_height) {
         lay_out_panel();
     }
     if (about != _panel_about) {

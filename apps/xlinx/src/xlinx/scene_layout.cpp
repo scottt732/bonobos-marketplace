@@ -125,10 +125,11 @@ static std::string number(double shown)
 
 std::string reading(const Value &value, double shown)
 {
+    const std::string about = value.assumed ? "~" : "";
     if (value.unit == "s") {
-        return clock(shown) + " / " + clock(value.max);
+        return about + clock(shown) + " / " + clock(value.max);
     }
-    const std::string text = number(shown);
+    const std::string text = about + number(shown);
     return value.unit.empty() ? text : text + " " + value.unit;
 }
 

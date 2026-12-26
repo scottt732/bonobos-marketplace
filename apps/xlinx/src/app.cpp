@@ -213,6 +213,11 @@ xlinx::Scene read_scene()
             if (bos_xlinx_entry_icon(i, icon, &added.icon_alone)) {
                 added.icon = icon;
             }
+            bos_xlinx_entry_more_t more;
+            if (bos_xlinx_entry_more(i, &more)) {
+                added.reads = more.reads;
+                added.assumed = more.assumed;
+            }
         }
     } else if (bos_xlinx_value(&value)) {
         xlinx::Value &to = out.value.emplace();
@@ -224,6 +229,7 @@ xlinx::Scene read_scene()
         to.step = value.step;
         to.value = out.shown_value = value.value;
         to.app_away = value.app_away;
+        to.assumed = bos_xlinx_value_assumed();
         bos_xlinx_value_more_t more;
         if (bos_xlinx_value_more(&more)) {
             to.caption = more.caption;

@@ -112,11 +112,13 @@ private:
 
     lv_obj_t *_panel_title, *_panel_text;
     struct Entry {
-        lv_obj_t *line, *row, *label, *dot, *icon;
+        lv_obj_t *line, *row, *label, *dot, *about, *icon;
         PanelEntry is;
         EntryLook look;
     };
     std::vector<Entry> _entries;
+    static bool reads_only(const Entry &e);
+    bool fit_reading(Entry &e);             // True if it is as high as it wasn't
     std::string _panel_about;               // To keep the scroll position while it is about the same thing
     bool _panel_scrolled = false;           // Someone has seen the entries that follow
     bool _panel_whole = false;              // So its text may take their place
