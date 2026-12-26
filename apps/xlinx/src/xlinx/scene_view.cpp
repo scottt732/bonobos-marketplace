@@ -91,7 +91,7 @@ void set_hidden(lv_obj_t *obj, bool hidden)
 
 SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side, Colors colors, int width)
     : _screen(screen), _pictures(pictures), _fonts(fonts), _input(input), _side(side), _width(width > 0 ? width : side),
-      _colors(colors)
+      _colors(colors), _wide(_width * 4 >= _side * 5)
 {
     width = _width;
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
@@ -146,6 +146,27 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
     lv_obj_set_style_pad_row(_panel_page, panel_gap(side), 0);
     _panel_title = label(_panel_page, fonts.normal, _colors.text, width * 3 / 5);
     _panel_text = label(_panel_page, fonts.small, _colors.quiet, width * 3 / 4);
+
+    if (_wide) {
+        _about = plain(_panel_page);
+        lv_obj_add_flag(_about, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_pos(_about, 0, 0);
+        lv_obj_set_flex_flow(_about, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(_about, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_all(_about, side / 16, 0);
+        lv_obj_set_style_pad_row(_about, panel_gap(side), 0);
+        _about_picture = lv_image_create(_about);
+        lv_image_set_inner_align(_about_picture, LV_IMAGE_ALIGN_CONTAIN);
+        _about_title = label(_about, fonts.normal, _colors.text, LV_PCT(100));
+        _about_text = label(_about, fonts.small, _colors.quiet, LV_PCT(100));
+        for (lv_obj_t *l : {_about_title, _about_text}) {
+            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_LEFT, 0);
+        }
+        set_hidden(_panel_title, true);
+        set_hidden(_panel_text, true);
+        lv_obj_remove_flag(_panel_page, LV_OBJ_FLAG_SCROLLABLE);
+        _column = std::make_unique<RowList>(screen, fonts, colors, side);
+    }
 
     // A value: an arc around the edge over the dimmed picture
     _backdrop = lv_image_create(_value_page);
@@ -244,7 +265,7 @@ void SceneView::on_event(lv_event_t *event)
         const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
         const bool upright = dir == LV_DIR_TOP || dir == LV_DIR_BOTTOM;
         lv_indev_wait_release(indev);       // A swipe is not also a tap
-        if (upright && self->_page == self->_panel_page) {
+        if (upright && self->_page == self->_panel_page && !self->_wide) {
             return;                         // That was meant to scroll, but there is nothing more to see
         }
         const char *name = dir == LV_DIR_RIGHT ? "swipe_right" : dir == LV_DIR_LEFT ? "swipe_left"
@@ -277,7 +298,9 @@ bool SceneView::tapped_over(lv_point_t point)
     if (!lv_obj_has_flag(_bell, LV_OBJ_FLAG_HIDDEN) && !_bell_opens.empty()) {
         lv_area_t at;
         lv_obj_get_coords(_screen, &at);
-        if (on_bell(point.x - at.x1 - (_width - _side) / 2, point.y - at.y1, _side, _page == _panel_page)) {
+        const Disc sign = bell_at();
+        const int dx = point.x - at.x1 - sign.x, dy = point.y - at.y1 - sign.y, reach = _side / 11;
+        if (dx * dx + dy * dy <= reach * reach) {
             _input.gesture("tap", _bell_opens.c_str());
             return true;
         }
@@ -289,6 +312,14 @@ void SceneView::tapped(lv_point_t point)
 {
     if (tapped_over(point)) {
         return;
+    }
+    if (_column) {
+        if (const std::optional<std::string> entry = _column->at(point)) {
+            if (!entry->empty()) {
+                _input.gesture("tap", entry->c_str());
+            }
+            return;
+        }
     }
     if (_page == _rows_page) {
         // Only the row in the middle is chosen; a tap on another brings it there
@@ -307,7 +338,7 @@ void SceneView::tapped(lv_point_t point)
         }
         return;
     }
-    if (_page == _panel_page) {
+    if (_page == _panel_page && !_wide) {
         lv_area_t around = {LV_COORD_MAX, LV_COORD_MAX, LV_COORD_MIN, LV_COORD_MIN};
         for (const Entry &e : _entries) {
             lv_area_t area;
@@ -331,6 +362,9 @@ void SceneView::tapped(lv_point_t point)
 
 void SceneView::only(lv_obj_t *page)
 {
+    if (page != _page && _wide) {
+        picture("");                        // Two pages have one, each in its place
+    }
     _page = page;
     if (_idle) {
         set_hidden(_idle, true);
@@ -341,8 +375,11 @@ void SceneView::only(lv_obj_t *page)
     if (page != _panel_page) {
         _panel_about.clear();               // Opened again, it starts at the top
     }
-    if (page != _value_page) {
+    if (page != _value_page && !(_wide && page == _panel_page)) {
         picture("");
+    }
+    if (_column && page == _message_page) {
+        _column->show({});
     }
 }
 
@@ -365,19 +402,59 @@ void SceneView::see_through()
     lv_obj_set_style_bg_opa(_screen, LV_OPA_TRANSP, 0);
 }
 
+// The entries beside a scene, on a screen that has the width for them. They are to be tapped: the dial moves the scene.
+void SceneView::show_column(const std::vector<PanelEntry> *entries)
+{
+    if (!_wide) {
+        return;
+    }
+    const bool any = entries && !entries->empty();
+    const int column = any ? _width * 38 / 100 : 0, left = _width - column;
+    if (any) {
+        _column->place(left, column - _side / 40, _side);
+        _column->show(*entries);
+    } else {
+        _column->show({});
+    }
+    if (left == _scene_width) {
+        return;
+    }
+    _scene_width = left;
+    _gallery.reset();
+    lv_obj_clean(_gallery_page);
+    for (lv_obj_t *page : {_gallery_page, _rows_page, _value_page}) {
+        lv_obj_set_width(page, left);
+    }
+    _gallery = std::make_unique<GalleryView>(_gallery_page, _pictures, _side, _colors.text, Marks{_colors.accent, _fonts.icons, _fonts.icon}, left);
+    lv_obj_set_width(_band, left - _side / 10);
+    lv_obj_set_width(_prompt, left / 2);
+    for (int i = 0; i < 2 * ROWS_EACH_SIDE + 1; ++i) {
+        const int away = std::abs(i - ROWS_EACH_SIDE);
+        lv_obj_set_width(_rows[i], away == 0 ? left * 4 / 5 : away == 1 ? left * 7 / 10 : left / 2);
+    }
+    lv_obj_set_width(_backdrop, left);
+}
+
 void SceneView::show(const Scene &scene)
 {
     if (scene.gallery) {
         only(_gallery_page);
+        show_column(&scene.gallery->entries);
         _gallery->show(*scene.gallery, scene.shown);
     } else if (scene.rows) {
         only(_rows_page);
+        show_column(&scene.rows->entries);
         show_rows(*scene.rows, scene.shown);
     } else if (scene.panel) {
         only(_panel_page);
-        show_panel(*scene.panel, scene.shown);
+        if (_wide) {
+            show_beside(*scene.panel, scene.shown, scene.shown_value);
+        } else {
+            show_panel(*scene.panel, scene.shown);
+        }
     } else if (scene.value) {
         only(_value_page);
+        show_column(&scene.value->entries);
         show_value(*scene.value, scene.shown_value);
     } else if (scene.unreadable) {
         message("Can't show this", "It came damaged or too long");
@@ -679,6 +756,58 @@ void SceneView::show_panel(const Panel &panel, int shown)
     }
 }
 
+// On a wide screen: what it is about on the left, and all that can be done as rows on the right
+void SceneView::show_beside(const Panel &panel, int shown, double value)
+{
+    const bool any = !panel.entries.empty();
+    const bool nothing = panel.title.empty() && panel.text.empty() && panel.image.empty();
+    const int margin = _side / 24, left = !any ? _width : nothing ? margin : _width * 42 / 100;
+    lv_obj_set_size(_about, left, _side);
+    set_hidden(_about, nothing);
+    _column->place(left, _width - left - margin, _side);
+    _column->show(panel.entries, shown, panel.editing, value);
+    lv_obj_set_style_text_opa(_about, panel.editing ? LV_OPA_50 : LV_OPA_COVER, 0);
+    picture(panel.image);
+    const std::string about = panel.image + "\n" + panel.title + "\n" + panel.text + (any ? "" : "\n");
+    if (about != _panel_about) {
+        _panel_about = about;
+        lv_label_set_text(_about_title, panel.title.c_str());
+        lv_label_set_text(_about_text, panel.text.c_str());
+        lay_out_about();
+    }
+}
+
+// The picture gets half of the height, the title up to three lines, and the text what is left
+void SceneView::lay_out_about()
+{
+    const auto *ready = static_cast<const lv_image_dsc_t *>(lv_image_get_src(_about_picture));
+    set_hidden(_about_picture, !ready);
+    lv_obj_update_layout(_about);
+    const int wide = lv_obj_get_content_width(_about), high = lv_obj_get_content_height(_about);
+    int room = high;
+    if (ready && ready->header.w > 0 && ready->header.h > 0) {
+        const int w = ready->header.w, h = ready->header.h;
+        const int most = high * 55 / 100, fits = std::min(wide * h / w, most);
+        lv_obj_set_size(_about_picture, std::max(fits * w / h, 1), std::max(fits, 1));
+        room -= fits + panel_gap(_side);
+    }
+    for (lv_obj_t *l : {_about_title, _about_text}) {
+        const bool none = !lv_label_get_text(l)[0];
+        set_hidden(l, none);
+        if (none) {
+            continue;
+        }
+        const int most = l == _about_title ? 3 : std::max(room / line_height(l), 1);
+        uncut(l);
+        lv_obj_update_layout(_about);
+        if (lv_obj_get_height(l) > most * line_height(l)) {
+            cut(l, most);
+            lv_obj_update_layout(_about);
+        }
+        room -= lv_obj_get_height(l) + panel_gap(_side);
+    }
+}
+
 void SceneView::lay_out_words(const Value &value)
 {
     set_hidden(_value_caption, value.caption.empty());
@@ -723,6 +852,9 @@ void SceneView::picture(const std::string &address)
         return;
     }
     lv_image_set_src(_backdrop, nullptr);   // Before the picture is freed
+    if (_about_picture) {
+        lv_image_set_src(_about_picture, nullptr);
+    }
     _backdrop_shown = false;
     if (_backdrop_picture) {
         _pictures.release(_backdrop_picture);
@@ -735,6 +867,17 @@ void SceneView::picture(const std::string &address)
     poll();
 }
 
+Disc SceneView::bell_at() const
+{
+    Disc at = bell(_side, _page == _panel_page);
+    if (_wide && _page == _panel_page) {
+        at.x = at.y = _side / 16;           // The corner is free there
+    } else {
+        at.x += ((_wide && _page != _message_page ? _scene_width : _width) - _side) / 2;    // As in a square in the middle
+    }
+    return at;
+}
+
 void SceneView::show_waiting(const std::optional<Waiting> &waiting)
 {
     set_hidden(_bell, !waiting);
@@ -742,8 +885,8 @@ void SceneView::show_waiting(const std::optional<Waiting> &waiting)
         return;
     }
     _bell_opens = waiting->opens;
-    const Disc at = bell(_side, _page == _panel_page);
-    lv_obj_set_pos(_bell, at.x - at.radius + (_width - _side) / 2, at.y - at.radius);     // As in a square in the middle
+    const Disc at = bell_at();
+    lv_obj_set_pos(_bell, at.x - at.radius, at.y - at.radius);
     lv_obj_set_style_bg_color(_bell, lv_color_hex(waiting->urgent ? _colors.danger : _colors.accent), 0);
     char text[4];
     const bool drawn = _fonts.icon && _fonts.icon(waiting->urgent ? "bell-ringing" : "bell", text);
@@ -789,7 +932,7 @@ void SceneView::show_notice(const std::optional<Notice> &notice)
 void SceneView::poll()
 {
     _gallery->poll();
-    if (_page == _panel_page && !_panel_whole) {
+    if (_page == _panel_page && !_wide && !_panel_whole) {
         const int at = lv_obj_get_scroll_y(_panel_page);
         if (at >= panel_row(_side)) {
             _panel_scrolled = true;
@@ -801,7 +944,12 @@ void SceneView::poll()
     if (_backdrop_picture && !_backdrop_shown) {
         if (const lv_image_dsc_t *ready = _pictures.ready(_backdrop_picture)) {
             _backdrop_shown = true;
-            lv_image_set_src(_backdrop, ready);
+            if (_wide && _page == _panel_page) {
+                lv_image_set_src(_about_picture, ready);
+                lay_out_about();
+            } else {
+                lv_image_set_src(_backdrop, ready);
+            }
         }
     }
     if (!lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN) && lv_tick_elaps(_notice_since) >= (_notice_opens.empty() ? NOTICE_MS : NOTICE_OPENS_MS)) {

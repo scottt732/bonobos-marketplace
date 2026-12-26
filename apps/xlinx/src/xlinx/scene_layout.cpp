@@ -123,7 +123,7 @@ static std::string number(double shown)
     return text;
 }
 
-std::string reading(const Value &value, double shown)
+template <typename T> static std::string reading_of(const T &value, double shown)
 {
     const std::string about = value.assumed ? "~" : "";
     if (value.unit == "s") {
@@ -133,13 +133,19 @@ std::string reading(const Value &value, double shown)
     return value.unit.empty() ? text : text + " " + value.unit;
 }
 
-int permille(const Value &value, double shown)
+std::string reading(const Value &value, double shown) { return reading_of(value, shown); }
+std::string reading(const Range &range, double shown) { return reading_of(range, shown); }
+
+template <typename T> static int permille_of(const T &value, double shown)
 {
     if (value.max <= value.min) {
         return 0;
     }
     return static_cast<int>(std::lround(std::clamp((shown - value.min) / (value.max - value.min), 0.0, 1.0) * 1000));
 }
+
+int permille(const Value &value, double shown) { return permille_of(value, shown); }
+int permille(const Range &range, double shown) { return permille_of(range, shown); }
 
 Disc bell(int side, bool panel)
 {

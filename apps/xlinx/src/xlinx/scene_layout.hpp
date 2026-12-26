@@ -51,7 +51,9 @@ int panel_lines(int side, int title_height, int line_height, int entries, bool w
 
 // "1:05 / 10:00" for seconds, "50 %", or just the number
 std::string reading(const Value &value, double shown);
+std::string reading(const Range &range, double shown);
 // Where it is in its range, 0 .. 1000
 int permille(const Value &value, double shown);
+int permille(const Range &range, double shown);
 
 } // namespace xlinx

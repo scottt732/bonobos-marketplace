@@ -7,30 +7,11 @@
 #include <vector>
 #include "lvgl.h"
 #include "xlinx/gallery_view.hpp"
+#include "xlinx/look.hpp"
+#include "xlinx/row_list.hpp"
 #include "xlinx/scene_layout.hpp"
 
 namespace xlinx {
-
-// The fonts to draw with. NULL: the theme's.
-struct Fonts {
-    const lv_font_t *small = nullptr;       // About 18
-    const lv_font_t *normal = nullptr;      // About 24
-    const lv_font_t *large = nullptr;       // About 34
-    // Pictures, for a device that says "icons": true, such as those of xlinx_icons. NULL: words only
-    const lv_font_t *icons = nullptr;       // About 32
-    const lv_font_t *icons_large = nullptr; // About 44
-    bool (*icon)(const char *name, char text[4]) = nullptr;     // What to write in them, or false if there is none
-};
-
-// What to draw in, as 0xRRGGBB
-struct Colors {
-    uint32_t text = 0xFFFFFF;
-    uint32_t quiet = 0xC4C8D2;              // What matters less. Also read over a dimmed picture, so not too dark.
-    uint32_t accent = 0x3D9BFF;
-    uint32_t surface = 0x1C1D24;            // Under a row or a notice
-    uint32_t idle = 0x2B2D35;               // Around the black logo of waiting()
-    uint32_t danger = 0xFF5A5F;
-};
 
 // What a person did, for the engine
 struct Input {
@@ -48,11 +29,12 @@ struct Scene {
     std::optional<Waiting> waiting;
     bool unreadable = false;                // Something came that can't be shown: DeviceState::unreadable
     int shown = -1;
-    double shown_value = 0;
+    double shown_value = 0;                 // Of the value scene, or of the entry that is being changed
 };
 
 // Draws any scene on a round screen, and turns touches on it into input. Call everything on the LVGL task.
-// `side` is the screen's height, and its width too unless `width` says otherwise: then the scene is as wide as that.
+// `side` is the screen's height, and its width too unless `width` says otherwise: then the scene is as wide as that. A
+// screen that is clearly wider than high has what can be done as rows on the right, and what it is about on the left.
 class SceneView {
 public:
     SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input input, int side, Colors colors = {}, int width = 0);
@@ -80,6 +62,10 @@ private:
     bool code(const char *address);
     void show_rows(const Rows &rows, int shown);
     void show_panel(const Panel &panel, int shown);
+    void show_beside(const Panel &panel, int shown, double value);
+    void show_column(const std::vector<PanelEntry> *entries);
+    void lay_out_about();
+    Disc bell_at() const;
     void lay_out_words(const Value &value);
     void show_value(const Value &value, double shown);
     void show_notice(const std::optional<Notice> &notice);
@@ -122,6 +108,11 @@ private:
     std::string _panel_about;               // To keep the scroll position while it is about the same thing
     bool _panel_scrolled = false;           // Someone has seen the entries that follow
     bool _panel_whole = false;              // So its text may take their place
+
+    bool _wide;                             // Room for a column beside the scene
+    int _scene_width = 0;                   // What the column leaves for it
+    std::unique_ptr<RowList> _column;
+    lv_obj_t *_about = nullptr, *_about_picture = nullptr, *_about_title = nullptr, *_about_text = nullptr;
 
     lv_obj_t *_backdrop, *_arc, *_value_title, *_reading;
     std::string _backdrop_address;
