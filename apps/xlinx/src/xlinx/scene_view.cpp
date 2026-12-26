@@ -45,6 +45,14 @@ int line_height(lv_obj_t *l)
 }
 
 // LONG_DOT cuts at the object's height, so give it one
+// On one line, whole
+int text_width(lv_obj_t *l)
+{
+    lv_point_t size;
+    lv_text_get_size(&size, lv_label_get_text(l), lv_obj_get_style_text_font(l, LV_PART_MAIN), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return size.x;
+}
+
 void lines(lv_obj_t *l, int count)
 {
     lv_obj_set_height(l, count * line_height(l));
@@ -450,7 +458,7 @@ void SceneView::show(const Scene &scene)
         if (_wide) {
             show_beside(*scene.panel, scene.shown, scene.shown_value);
         } else {
-            show_panel(*scene.panel, scene.shown);
+            show_panel(*scene.panel, scene.shown, scene.shown_value);
         }
     } else if (scene.value) {
         only(_value_page);
@@ -571,6 +579,42 @@ bool SceneView::fit_reading(Entry &e)
     return lv_obj_get_height(e.label) != before;
 }
 
+// Its name at the left, and how it is at the right, or below it where both don't fit. The name of a range gives way
+// instead: its value changes under a hand, and the row must not grow and shrink.
+bool SceneView::lay_out_row(Entry &e)
+{
+    const int width = _side * 3 / 4, pad = _side / 20, gap = _side / 58;
+    const int from = e.look == EntryLook::Icon ? _side / 24 + _side / 14 + gap : pad;
+    int until = width - pad;
+    if (!lv_obj_has_flag(e.dot, LV_OBJ_FLAG_HIDDEN)) {
+        until -= _side / 26 + gap;
+    }
+    if (!lv_obj_has_flag(e.about, LV_OBJ_FLAG_HIDDEN)) {
+        until -= _side / 26 + gap;
+    }
+    int down = 0;
+    if (!lv_obj_has_flag(e.says, LV_OBJ_FLAG_HIDDEN)) {
+        const int says = text_width(e.says) + 1;
+        if (!e.is.range && text_width(e.label) + gap + says > until - from) {
+            down = line_height(e.says) / 2;
+            lv_obj_set_width(e.says, until - from);
+            lv_obj_set_style_text_align(e.says, LV_TEXT_ALIGN_LEFT, 0);
+            lv_obj_align(e.says, LV_ALIGN_LEFT_MID, from, line_height(e.label) / 2);
+        } else {
+            lv_obj_set_width(e.says, says);
+            lv_obj_align(e.says, LV_ALIGN_LEFT_MID, until - says, 0);
+            until -= says + gap;
+        }
+    }
+    lv_obj_set_width(e.label, until - from);
+    lv_obj_set_style_text_align(e.label, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_align(e.label, LV_ALIGN_LEFT_MID, from, -down);
+    const int before = lv_obj_get_style_height(e.row, LV_PART_MAIN), height = panel_row(_side) + down;
+    lv_obj_set_height(e.row, height);
+    lv_obj_set_style_radius(e.row, panel_row(_side) / 2, 0);
+    return height != before;
+}
+
 void SceneView::build_entries(const Panel &panel)
 {
     for (size_t i = 0; i < _entries.size(); ++i) {
@@ -609,6 +653,14 @@ void SceneView::build_entries(const Panel &panel)
                 lv_obj_set_style_border_color(e.row, lv_color_hex(_colors.quiet), 0);
                 lv_obj_set_style_border_opa(e.row, LV_OPA_50, 0);
             }
+            lv_obj_set_style_outline_color(e.row, lv_color_hex(_colors.text), 0);
+            if (e.is.range) {
+                lv_obj_set_style_clip_corner(e.row, true, 0);
+                e.fill = plain(e.row);      // Under the words
+                lv_obj_set_size(e.fill, 0, panel_row(_side));
+                lv_obj_align(e.fill, LV_ALIGN_LEFT_MID, 0, 0);
+                lv_obj_set_style_bg_color(e.fill, lv_color_hex(_colors.accent), 0);
+            }
             e.label = label(e.row, _fonts.normal, _colors.text, reads_only(e) ? _side * 2 / 3 : _side / 2);
             lines(e.label, 1);
             lv_obj_center(e.label);
@@ -627,6 +679,8 @@ void SceneView::build_entries(const Panel &panel)
             e.about = label(e.row, _fonts.small, _colors.text, LV_SIZE_CONTENT);
             lv_label_set_text(e.about, "~");
             lv_obj_align(e.about, LV_ALIGN_RIGHT_MID, -_side / 20 - _side / 26 - _side / 116, 0);
+            e.says = label(e.row, _fonts.small, _colors.quiet, LV_SIZE_CONTENT);
+            lines(e.says, 1);
             _entries.push_back(e);
         }
     }
@@ -701,18 +755,22 @@ void SceneView::lay_out_text()
     }
 }
 
-void SceneView::show_panel(const Panel &panel, int shown)
+void SceneView::show_panel(const Panel &panel, int shown, double value)
 {
+    const auto says_how = [](const PanelEntry &is) { return is.range || !is.says.empty(); };
+    const bool values = std::any_of(panel.entries.begin(), panel.entries.end(), says_how);
     set_hidden(_panel_title, panel.title.empty());
     set_hidden(_panel_text, panel.text.empty());
     lv_label_set_text(_panel_title, panel.title.c_str());
     lv_label_set_text(_panel_text, panel.text.c_str());
 
-    bool same = panel.entries.size() == _entries.size();
+    bool same = panel.entries.size() == _entries.size() && values == _panel_values;
     for (size_t i = 0; same && i < _entries.size(); ++i) {
         const PanelEntry &is = panel.entries[i];
-        same = _entries[i].is.id == is.id && _entries[i].look == look_of(is) && _entries[i].is.reads == is.reads;
+        same = _entries[i].is.id == is.id && _entries[i].look == look_of(is) && _entries[i].is.reads == is.reads &&
+               _entries[i].is.range.has_value() == is.range.has_value();
     }
+    _panel_values = values;
     if (!same) {
         build_entries(panel);
     }
@@ -723,11 +781,13 @@ void SceneView::show_panel(const Panel &panel, int shown)
         const bool on = e.is.on.value_or(false);
         if (e.is.label != lv_label_get_text(e.label)) {
             lv_label_set_text(e.label, e.is.label.c_str());
-            other_height = (reads_only(e) && fit_reading(e)) || other_height;
+            other_height = (!values && reads_only(e) && fit_reading(e)) || other_height;
         }
-        const bool chosen = static_cast<int>(i) == shown;
+        // Among values the chosen one has an edge: filled, it would hide how far its value is
+        const bool is_shown = static_cast<int>(i) == shown, chosen = is_shown && !values, edited = is_shown && panel.editing;
         lv_obj_set_style_bg_color(e.row, lv_color_hex(chosen ? _colors.accent : _colors.surface), 0);
-        lv_obj_set_style_opa(e.row, e.is.enabled ? LV_OPA_COVER : LV_OPA_40, 0);
+        lv_obj_set_style_outline_width(e.row, is_shown && values ? _side / 130 : 0, 0);
+        lv_obj_set_style_opa(e.row, !e.is.enabled ? LV_OPA_40 : panel.editing && !edited ? LV_OPA_50 : LV_OPA_COVER, 0);
         if (e.look != EntryLook::Words) {
             char text[4];
             lv_label_set_text(e.icon, _fonts.icon(e.is.icon.c_str(), text) ? text : "");
@@ -738,6 +798,19 @@ void SceneView::show_panel(const Panel &panel, int shown)
         lv_obj_set_style_border_color(e.dot, lv_color_hex(colour), 0);
         lv_obj_set_style_bg_color(e.dot, lv_color_hex(colour), 0);
         lv_obj_set_style_bg_opa(e.dot, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        std::string says = e.is.says;
+        if (e.is.range) {
+            const double now = edited ? value : e.is.range->value;
+            says = reading(*e.is.range, now);
+            lv_obj_set_width(e.fill, _side * 3 / 4 * permille(*e.is.range, now) / 1000);
+            lv_obj_set_style_bg_opa(e.fill, edited ? LV_OPA_80 : LV_OPA_30, 0);
+        }
+        set_hidden(e.says, says.empty() || e.look == EntryLook::Alone);
+        lv_label_set_text(e.says, says.c_str());
+        lv_obj_set_style_text_color(e.says, lv_color_hex(edited ? _colors.text : _colors.quiet), 0);
+        if (values && e.look != EntryLook::Alone) {
+            other_height = lay_out_row(e) || other_height;
+        }
     }
     const std::string about = panel.title + "\n" + panel.text;
     if (about != _panel_about) {

@@ -61,7 +61,7 @@ private:
     void only(lv_obj_t *page);
     bool code(const char *address);
     void show_rows(const Rows &rows, int shown);
-    void show_panel(const Panel &panel, int shown);
+    void show_panel(const Panel &panel, int shown, double value);
     void show_beside(const Panel &panel, int shown, double value);
     void show_column(const std::vector<PanelEntry> *entries);
     void lay_out_about();
@@ -98,13 +98,16 @@ private:
 
     lv_obj_t *_panel_title, *_panel_text;
     struct Entry {
-        lv_obj_t *line, *row, *label, *dot, *about, *icon;
+        lv_obj_t *line, *row, *label, *dot, *about, *icon, *says;
+        lv_obj_t *fill = nullptr;           // Only where a range is
         PanelEntry is;
         EntryLook look;
     };
     std::vector<Entry> _entries;
     static bool reads_only(const Entry &e);
     bool fit_reading(Entry &e);             // True if it is as high as it wasn't
+    bool lay_out_row(Entry &e);             // One in a panel with values. True if it is as high as it wasn't
+    bool _panel_values = false;             // Entries say how they are now
     std::string _panel_about;               // To keep the scroll position while it is about the same thing
     bool _panel_scrolled = false;           // Someone has seen the entries that follow
     bool _panel_whole = false;              // So its text may take their place
