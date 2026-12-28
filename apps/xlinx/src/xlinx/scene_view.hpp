@@ -52,9 +52,13 @@ public:
     // What is wrong and what helps, which may be a few lines
     void trouble(const char *title, const char *help);
     void poll();
-    // Of what show() has just drawn: it is a panel with something that has to be read first, and all of its title and
-    // text is there, if perhaps to be scrolled to. Then tell the link which view that was: LinkState::shows_all_of.
+    // Of what show() has drawn: it is a panel with something that has to be read first, and all of its title and text is
+    // there, if perhaps to be scrolled to, with no notice over it. That can change until the next show(), so ask after
+    // each poll(). Tell the link which view that is: LinkState::shows_all_of.
     bool shows_all_text() const;
+    // Before a push or a key is sent that uses the highlighted entry. False: a notice lay over words that have to be read.
+    // That has only taken it away, as a tap on an entry does, and nothing is to be sent.
+    bool uncovered();
     // For a view that is a part of something else: no background, and no logo
     void see_through();
 
@@ -75,7 +79,7 @@ private:
     void show_waiting(const std::optional<Waiting> &waiting);
     void hide_notice();
     bool tapped_over(lv_point_t point);
-    bool uncovered();
+    bool is_covered() const;
     EntryLook look_of(const PanelEntry &entry) const;
     void build_entries(const Panel &panel);
     void lay_out_panel();

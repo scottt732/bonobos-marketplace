@@ -330,6 +330,17 @@ bool unreadable()
     return !strcmp(info.type, "unreadable");
 }
 
+// Also when nothing new is drawn: a notice that lay over the words may have gone
+void say_what_is_read()
+{
+    static bool s_said = false;
+    const bool all = s_drawn && s_drawn->panel && s_view->shows_all_text();
+    if (all || s_said) {
+        bos_xlinx_shows_all_of(all ? s_drawn->panel->title.c_str() : nullptr, all ? s_drawn->panel->text.c_str() : nullptr);
+    }
+    s_said = all;
+}
+
 void redraw(const bos_xlinx_status_t &status)
 {
     if (drawable() && !s_cut_off) {
@@ -337,8 +348,6 @@ void redraw(const bos_xlinx_status_t &status)
         s_drawn = read_scene();
         s_drawn->waiting = read_waiting();
         s_view->show(*s_drawn);
-        const bool all = s_view->shows_all_text();      // Of a panel, so there is one
-        bos_xlinx_shows_all_of(all ? s_drawn->panel->title.c_str() : nullptr, all ? s_drawn->panel->text.c_str() : nullptr);
         return;
     }
     s_drawn.reset();
@@ -502,6 +511,7 @@ void on_tick()
         draw_main(status, changed);
         rest_code();
         s_view->poll();
+        say_what_is_read();
     }
     if (s_menu) {
         s_menu->poll();

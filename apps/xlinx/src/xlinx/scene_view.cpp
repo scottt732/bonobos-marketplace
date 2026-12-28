@@ -315,25 +315,35 @@ bool SceneView::tapped_over(lv_point_t point)
 // Something to say may lie over a question. Then a tap on its answer only takes that away: nobody can have read what is behind
 bool SceneView::uncovered()
 {
-    if (_page != _panel_page || !_has_to_be_read || lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN)) {
+    if (!is_covered()) {
         return true;
     }
+    hide_notice();
+    return false;
+}
+
+// A notice lies over words that have to be read
+bool SceneView::is_covered() const
+{
+    if (_page != _panel_page || !_has_to_be_read || lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN)) {
+        return false;
+    }
+    lv_obj_update_layout(_screen);          // The notice or the words may just have come
     lv_area_t over;
     lv_obj_get_coords(_notice, &over);
     for (lv_obj_t *words : {_wide ? _about_title : _panel_title, _wide ? _about_text : _panel_text}) {
         lv_area_t at;
         lv_obj_get_coords(words, &at);
         if (!lv_obj_has_flag(words, LV_OBJ_FLAG_HIDDEN) && at.x1 <= over.x2 && at.x2 >= over.x1 && at.y1 <= over.y2 && at.y2 >= over.y1) {
-            hide_notice();
-            return false;
+            return true;
         }
     }
-    return true;
+    return false;
 }
 
 bool SceneView::shows_all_text() const
 {
-    return _page == _panel_page && _has_to_be_read && !_is_cut;
+    return _page == _panel_page && _has_to_be_read && !_is_cut && !is_covered();
 }
 
 void SceneView::tapped(lv_point_t point)
