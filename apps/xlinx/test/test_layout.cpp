@@ -1,5 +1,6 @@
 // sdks/esp-idf/xlinx/xlinx_lvgl/test/test_layout.cpp
 #include <cstdio>
+#include "xlinx/again.hpp"
 #include "xlinx/gallery_layout.hpp"
 #include "xlinx/scene_layout.hpp"
 
@@ -62,12 +63,16 @@ static void values()
     CHECK(reading(v, -5) == "0:00 / 1:02:03");
     v.unit = "%";
     v.max = 100;
-    CHECK(reading(v, 35) == "35 %" && permille(v, 35) == 350 && permille(v, 900) == 1000);
+    CHECK(reading(v, 35) == "35%" && permille(v, 35) == 350 && permille(v, 900) == 1000);
     v.unit = "";
     CHECK(reading(v, 0.5) == "0.5");
     v.assumed = true;
     CHECK(reading(v, 0.5) == "~0.5");
     v.assumed = false;
+    v.says = "1.20 kHz";
+    v.value = 80;
+    CHECK(reading(v, 80) == "1.20 kHz" && reading(v, 81) == "~1.20 kHz");   // Ahead of the app it has no words of its own
+    v.says.clear();
     CHECK(reading(v, 100) == "100" && reading(v, 0) == "0" && reading(v, 0.05 * 3) == "0.15" && reading(v, 1200000) == "1200000");
     CHECK(reading(v, -0.25) == "-0.25" && reading(v, -0.0001) == "0" && reading(v, 19.9999) == "20" && reading(v, 7.005) == "7.005");
     v.max = v.min = 7;
@@ -99,8 +104,22 @@ static void panels()
     CHECK(panel_lines(100, 500, 0, 5, true) == 0);
 }
 
+static void asks_again_with_longer_pauses()
+{
+    Again again;
+    std::vector<uint32_t> at;
+    const uint32_t start = UINT32_MAX - 5000;   // The clock may begin anew meanwhile
+    for (uint32_t ms = 0; ms <= 130000; ms += 100) {
+        if (again.due(start + ms)) {
+            at.push_back(ms);                   // and that failed as well
+        }
+    }
+    CHECK((at == std::vector<uint32_t>{2000, 6100, 14200, 30300, 60400, 90500, 120600}));
+}
+
 int main()
 {
+    asks_again_with_longer_pauses();
     lists();
     panels();
     values();

@@ -217,6 +217,7 @@ xlinx::Scene read_scene()
             if (bos_xlinx_entry_more(i, &more)) {
                 added.reads = more.reads;
                 added.assumed = more.assumed;
+                added.read_first = more.read_first;
             }
         }
     } else if (bos_xlinx_value(&value)) {
@@ -336,6 +337,8 @@ void redraw(const bos_xlinx_status_t &status)
         s_drawn = read_scene();
         s_drawn->waiting = read_waiting();
         s_view->show(*s_drawn);
+        const bool all = s_view->shows_all_text();      // Of a panel, so there is one
+        bos_xlinx_shows_all_of(all ? s_drawn->panel->title.c_str() : nullptr, all ? s_drawn->panel->text.c_str() : nullptr);
         return;
     }
     s_drawn.reset();

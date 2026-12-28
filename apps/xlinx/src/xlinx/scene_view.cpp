@@ -14,7 +14,6 @@ namespace {
 
 constexpr uint32_t NOTICE_MS = 2500;
 constexpr uint32_t NOTICE_OPENS_MS = 5000;      // One to press stays as long as the engine keeps it, and no longer
-constexpr uint32_t NOTICE_LATE_MS = 300;        // A finger was on its way as it went
 
 lv_obj_t *plain(lv_obj_t *parent)
 {
@@ -287,9 +286,7 @@ void SceneView::on_event(lv_event_t *event)
 // On what lies over the scene: then it isn't for the scene
 bool SceneView::tapped_over(lv_point_t point)
 {
-    const bool shown = !lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN);
-    const bool late = _notice_gone && lv_tick_elaps(*_notice_gone) < NOTICE_LATE_MS;
-    if (shown || late) {
+    if (!lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN)) {
         lv_area_t at;
         lv_obj_get_coords(_notice, &at);
         const int more = _notice_opens.empty() ? 0 : _side / 30;
@@ -297,7 +294,6 @@ bool SceneView::tapped_over(lv_point_t point)
             if (!_notice_opens.empty()) {
                 const std::string target = _notice_opens;
                 hide_notice();              // Pressed, and said so at once
-                _notice_gone.reset();
                 _input.gesture("tap", target.c_str());
             }
             return true;
@@ -316,6 +312,30 @@ bool SceneView::tapped_over(lv_point_t point)
     return false;
 }
 
+// Something to say may lie over a question. Then a tap on its answer only takes that away: nobody can have read what is behind
+bool SceneView::uncovered()
+{
+    if (_page != _panel_page || !_has_to_be_read || lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN)) {
+        return true;
+    }
+    lv_area_t over;
+    lv_obj_get_coords(_notice, &over);
+    for (lv_obj_t *words : {_wide ? _about_title : _panel_title, _wide ? _about_text : _panel_text}) {
+        lv_area_t at;
+        lv_obj_get_coords(words, &at);
+        if (!lv_obj_has_flag(words, LV_OBJ_FLAG_HIDDEN) && at.x1 <= over.x2 && at.x2 >= over.x1 && at.y1 <= over.y2 && at.y2 >= over.y1) {
+            hide_notice();
+            return false;
+        }
+    }
+    return true;
+}
+
+bool SceneView::shows_all_text() const
+{
+    return _page == _panel_page && _has_to_be_read && !_is_cut;
+}
+
 void SceneView::tapped(lv_point_t point)
 {
     if (tapped_over(point)) {
@@ -323,7 +343,7 @@ void SceneView::tapped(lv_point_t point)
     }
     if (_column) {
         if (const std::optional<std::string> entry = _column->at(point)) {
-            if (!entry->empty()) {
+            if (!entry->empty() && uncovered()) {
                 _input.gesture("tap", entry->c_str());
             }
             return;
@@ -354,7 +374,9 @@ void SceneView::tapped(lv_point_t point)
             around = {std::min(around.x1, area.x1), std::min(around.y1, area.y1), std::max(around.x2, area.x2),
                       std::max(around.y2, area.y2)};
             if (point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 && point.y <= area.y2) {
-                _input.gesture("tap", e.is.id.c_str());     // Also a dim one: the engine says why nothing happens
+                if (uncovered()) {
+                    _input.gesture("tap", e.is.id.c_str());     // Also a dim one: the engine says why nothing happens
+                }
                 return;
             }
         }
@@ -455,6 +477,12 @@ void SceneView::show(const Scene &scene)
         show_rows(*scene.rows, scene.shown);
     } else if (scene.panel) {
         only(_panel_page);
+        const auto &entries = scene.panel->entries;
+        const bool has_to_be_read = std::any_of(entries.begin(), entries.end(), [](const PanelEntry &e) { return e.read_first; });
+        if (has_to_be_read != _has_to_be_read) {
+            _has_to_be_read = has_to_be_read;
+            _panel_about.clear();           // It is laid out in another way
+        }
         if (_wide) {
             show_beside(*scene.panel, scene.shown, scene.shown_value);
         } else {
@@ -505,7 +533,6 @@ void SceneView::message(const char *title, const char *text, const char *address
     lv_label_set_text(_message_title, title);
     lv_label_set_text(_message_text, text);
     hide_notice();
-    _notice_gone.reset();
     show_waiting(std::nullopt);
 }
 
@@ -635,6 +662,7 @@ void SceneView::build_entries(const Panel &panel)
             line = plain(_panel_page);
             lv_obj_set_size(line, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
             lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
+            lv_obj_set_style_pad_all(line, _side / 130, 0);     // Room for the edge of the chosen one: a line cuts off what is outside
             lv_obj_set_style_pad_column(line, 2 * panel_gap(_side), 0);
         }
         for (int i = 0; i < size; ++i, ++at) {
@@ -694,7 +722,7 @@ void SceneView::lay_out_panel()
     lv_obj_set_style_pad_top(_panel_page, panel_top(_side), 0);
     lv_obj_set_style_pad_bottom(_panel_page, 0, 0);
     lv_obj_update_layout(_panel_page);
-    if (lv_obj_get_height(_panel_title) > 2 * line_height(_panel_title)) {
+    if (!_has_to_be_read && lv_obj_get_height(_panel_title) > 2 * line_height(_panel_title)) {
         cut(_panel_title, 2);
     }
     lay_out_text();
@@ -727,7 +755,7 @@ void SceneView::lay_out_panel()
 void SceneView::lay_out_text()
 {
     uncut(_panel_text);
-    if (lv_obj_has_flag(_panel_text, LV_OBJ_FLAG_HIDDEN)) {
+    if (_has_to_be_read || lv_obj_has_flag(_panel_text, LV_OBJ_FLAG_HIDDEN)) {
         return;
     }
     lv_obj_update_layout(_panel_page);
@@ -819,11 +847,15 @@ void SceneView::show_panel(const Panel &panel, int shown, double value)
     if (about != _panel_about || !same || other_height) {
         lay_out_panel();
     }
-    if (about != _panel_about) {
+    const bool begins = about != _panel_about;
+    if (begins) {
         _panel_about = about;
         lv_obj_scroll_to_y(_panel_page, 0, LV_ANIM_OFF);
     }
-    if (shown >= 0 && static_cast<size_t>(shown) < _entries.size()) {
+    // What has to be read first begins with that, and stays where a finger has scrolled it. The dial goes on to the entries
+    const bool goes_there = !_has_to_be_read || (!begins && shown != _panel_shown);
+    _panel_shown = shown;
+    if (goes_there && shown >= 0 && static_cast<size_t>(shown) < _entries.size()) {
         lv_obj_update_layout(_panel_page);
         lv_obj_scroll_to_view(_entries[static_cast<size_t>(shown)].line, LV_ANIM_OFF);
     }
@@ -848,12 +880,15 @@ void SceneView::show_beside(const Panel &panel, int shown, double value)
         lv_label_set_text(_about_text, panel.text.c_str());
         lay_out_about();
     }
+    _column->has_text(!_is_cut);
 }
 
 // The picture gets half of the height, the title up to three lines, and the text what is left
 void SceneView::lay_out_about()
 {
-    const auto *ready = static_cast<const lv_image_dsc_t *>(lv_image_get_src(_about_picture));
+    // The picture gives way to words that have to be read
+    const auto *ready = _has_to_be_read ? nullptr : static_cast<const lv_image_dsc_t *>(lv_image_get_src(_about_picture));
+    _is_cut = false;
     set_hidden(_about_picture, !ready);
     lv_obj_update_layout(_about);
     const int wide = lv_obj_get_content_width(_about), high = lv_obj_get_content_height(_about);
@@ -875,6 +910,7 @@ void SceneView::lay_out_about()
         lv_obj_update_layout(_about);
         if (lv_obj_get_height(l) > most * line_height(l)) {
             cut(l, most);
+            _is_cut = true;
             lv_obj_update_layout(_about);
         }
         room -= lv_obj_get_height(l) + panel_gap(_side);
@@ -929,13 +965,10 @@ void SceneView::picture(const std::string &address)
         lv_image_set_src(_about_picture, nullptr);
     }
     _backdrop_shown = false;
-    if (_backdrop_picture) {
-        _pictures.release(_backdrop_picture);
-        _backdrop_picture = nullptr;
-    }
+    _backdrop_picture.reset();
     _backdrop_address = address;
     if (!address.empty()) {
-        _backdrop_picture = _pictures.load(address.c_str(), std::max(_side, _width));
+        _backdrop_picture = std::make_unique<Wanted>(_pictures, address, std::max(_side, _width));
     }
     poll();
 }
@@ -968,12 +1001,7 @@ void SceneView::show_waiting(const std::optional<Waiting> &waiting)
 
 void SceneView::hide_notice()
 {
-    if (!lv_obj_has_flag(_notice, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
-        if (!_notice_opens.empty()) {
-            _notice_gone = lv_tick_get();
-        }
-    }
+    lv_obj_add_flag(_notice, LV_OBJ_FLAG_HIDDEN);
 }
 
 void SceneView::show_notice(const std::optional<Notice> &notice)
@@ -986,7 +1014,6 @@ void SceneView::show_notice(const std::optional<Notice> &notice)
     }
     _noticed = notice->id;
     _notice_since = lv_tick_get();
-    _notice_gone.reset();
     _notice_opens = notice->opens;
     const bool opens = !notice->opens.empty();
     char icon[4];
@@ -1015,7 +1042,7 @@ void SceneView::poll()
         }
     }
     if (_backdrop_picture && !_backdrop_shown) {
-        if (const lv_image_dsc_t *ready = _pictures.ready(_backdrop_picture)) {
+        if (const lv_image_dsc_t *ready = _backdrop_picture->ready()) {
             _backdrop_shown = true;
             if (_wide && _page == _panel_page) {
                 lv_image_set_src(_about_picture, ready);

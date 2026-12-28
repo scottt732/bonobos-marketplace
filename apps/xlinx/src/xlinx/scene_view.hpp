@@ -52,6 +52,9 @@ public:
     // What is wrong and what helps, which may be a few lines
     void trouble(const char *title, const char *help);
     void poll();
+    // Of what show() has just drawn: it is a panel with something that has to be read first, and all of its title and
+    // text is there, if perhaps to be scrolled to. Then tell the link which view that was: LinkState::shows_all_of.
+    bool shows_all_text() const;
     // For a view that is a part of something else: no background, and no logo
     void see_through();
 
@@ -72,6 +75,7 @@ private:
     void show_waiting(const std::optional<Waiting> &waiting);
     void hide_notice();
     bool tapped_over(lv_point_t point);
+    bool uncovered();
     EntryLook look_of(const PanelEntry &entry) const;
     void build_entries(const Panel &panel);
     void lay_out_panel();
@@ -109,6 +113,9 @@ private:
     bool lay_out_row(Entry &e);             // One in a panel with values. True if it is as high as it wasn't
     bool _panel_values = false;             // Entries say how they are now
     std::string _panel_about;               // To keep the scroll position while it is about the same thing
+    bool _has_to_be_read = false;           // An entry is `read_first`: then nothing of the text is cut if it can be helped
+    bool _is_cut = false;                   // On a wide screen, where the text doesn't scroll
+    int _panel_shown = -1;                  // The entry that was highlighted last
     bool _panel_scrolled = false;           // Someone has seen the entries that follow
     bool _panel_whole = false;              // So its text may take their place
 
@@ -119,7 +126,7 @@ private:
 
     lv_obj_t *_backdrop, *_arc, *_value_title, *_reading;
     std::string _backdrop_address;
-    void *_backdrop_picture = nullptr;
+    std::unique_ptr<Wanted> _backdrop_picture;
     bool _backdrop_shown = false;
 
     lv_obj_t *_message_title, *_message_text;
@@ -132,7 +139,6 @@ private:
 
     lv_obj_t *_notice, *_notice_icon, *_notice_text;
     std::string _notice_opens;
-    std::optional<uint32_t> _notice_gone;   // When one that could be tapped went away
     std::string _noticed;                   // The last notice shown
     uint32_t _notice_since = 0;
     lv_obj_t *_page = nullptr;

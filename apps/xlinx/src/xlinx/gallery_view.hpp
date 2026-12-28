@@ -2,8 +2,10 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <string>
 #include "lvgl.h"
+#include "xlinx/again.hpp"
 #include "xlinx/gallery_layout.hpp"
 
 namespace xlinx {
@@ -14,6 +16,24 @@ struct Pictures {
     const lv_image_dsc_t *(*ready)(void *picture);   // NULL while waiting or failed
     bool (*failed)(void *picture);
     void (*release)(void *picture);
+};
+
+// One that is wanted, and that is asked for again if it failed.
+class Wanted {
+public:
+    Wanted(const Pictures &pictures, const std::string &address, int side);
+    ~Wanted();
+    Wanted(const Wanted &) = delete;
+    Wanted &operator=(const Wanted &) = delete;
+
+    const lv_image_dsc_t *ready();           // Call it now and then: this is also what asks again
+
+private:
+    const Pictures _pictures;
+    const std::string _address;
+    const int _side;
+    void *_picture;
+    Again _again;
 };
 
 // How to draw the mark of a picture. Without icons it is a full disc or an empty one.
@@ -37,7 +57,9 @@ public:
 
 private:
     void release_all();
-    void set_center(void *picture);
+    void set_center(const lv_image_dsc_t *image);
+    void set_beside(int at, const std::string &address);
+    void place_beside();
     void set_preview(const Preview &preview);
     void set_title(const char *text);
     void set_mark(const GalleryItem *item);
@@ -58,9 +80,16 @@ private:
     uint32_t _turned = 0;
     lv_obj_t *_away;
     lv_obj_t *_mark, *_mark_icon;            // A check for one that is on, a cross for one that was set aside
-    std::map<std::string, void *> _loaded;   // By picture address
+    std::map<std::string, std::unique_ptr<Wanted>> _loaded;   // By picture address
     std::string _center_address;
-    void *_center = nullptr;
+    bool _center = false;                    // Its picture is shown
+    // Before and after it, in the room that it leaves on a wide screen
+    struct Beside {
+        lv_obj_t *image = nullptr;
+        std::string address;
+        bool shown = false;
+    } _beside[2];
+    int _shape_w = 0, _shape_h = 0;          // Of the center, as soon as it is known
 };
 
 } // namespace xlinx

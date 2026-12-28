@@ -122,7 +122,7 @@ void RowList::show(const std::vector<PanelEntry> &entries, int chosen, bool edit
     const bool signs = std::any_of(entries.begin(), entries.end(), has_sign);   // Then the names stand under each other
     for (size_t i = 0; i < entries.size(); ++i) {
         const PanelEntry &entry = entries[i];
-        const Row &row = _rows[i];
+        Row &row = _rows[i];
         const bool is_chosen = static_cast<int>(i) == chosen, edited = is_chosen && editing;
         hide(row.icon, !signs);
         lv_label_set_text(row.icon, has_sign(entry) ? sign : "");
@@ -149,11 +149,20 @@ void RowList::show(const std::vector<PanelEntry> &entries, int chosen, bool edit
         lv_obj_set_style_bg_opa(row.dot, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
 
         lv_obj_set_style_outline_width(row.box, is_chosen ? _side / 130 : 0, 0);
-        lv_obj_set_style_opa(row.box, !entry.enabled ? LV_OPA_40 : editing && !edited ? LV_OPA_50 : LV_OPA_COVER, 0);
+        row.read_first = entry.read_first;
+        row.opa = !entry.enabled ? LV_OPA_40 : editing && !edited ? LV_OPA_50 : LV_OPA_COVER;
+        lv_obj_set_style_opa(row.box, row.opa, 0);
     }
     if (chosen >= 0 && static_cast<size_t>(chosen) < _rows.size()) {
         lv_obj_update_layout(_list);
         lv_obj_scroll_to_view(_rows[static_cast<size_t>(chosen)].box, LV_ANIM_OFF);
+    }
+}
+
+void RowList::has_text(bool all)
+{
+    for (const Row &row : _rows) {
+        lv_obj_set_style_opa(row.box, row.read_first && !all ? lv_opa_t{LV_OPA_40} : row.opa, 0);
     }
 }
 

@@ -126,11 +126,14 @@ static std::string number(double shown)
 template <typename T> static std::string reading_of(const T &value, double shown)
 {
     const std::string about = value.assumed ? "~" : "";
+    if (!value.says.empty()) {
+        return (shown != value.value ? "~" : about) + value.says;   // Ahead of the app, they are still those of the value before
+    }
     if (value.unit == "s") {
         return about + clock(shown) + " / " + clock(value.max);
     }
     const std::string text = about + number(shown);
-    return value.unit.empty() ? text : text + " " + value.unit;
+    return value.unit.empty() || value.unit == "%" ? text + value.unit : text + " " + value.unit;
 }
 
 std::string reading(const Value &value, double shown) { return reading_of(value, shown); }

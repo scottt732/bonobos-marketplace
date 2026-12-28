@@ -20,11 +20,51 @@ static void set_number(lv_obj_t *obj, lv_style_prop_t prop, int32_t value)
     lv_obj_set_local_style_prop(obj, prop, {.num = value}, 0);
 }
 
+Wanted::Wanted(const Pictures &pictures, const std::string &address, int side)
+    : _pictures(pictures), _address(address), _side(side), _picture(pictures.load(address.c_str(), side))
+{
+}
+
+Wanted::~Wanted()
+{
+    if (_picture) {
+        _pictures.release(_picture);
+    }
+}
+
+const lv_image_dsc_t *Wanted::ready()
+{
+    if (_picture) {
+        if (const lv_image_dsc_t *image = _pictures.ready(_picture)) {
+            return image;
+        }
+        if (!_pictures.failed(_picture)) {
+            return nullptr;
+        }
+    }
+    if (_again.due(lv_tick_get())) {         // The engine may have been away, or the cable
+        if (_picture) {
+            _pictures.release(_picture);
+        }
+        _picture = _pictures.load(_address.c_str(), _side);
+    }
+    return nullptr;
+}
+
 GalleryView::GalleryView(lv_obj_t *screen, Pictures pictures, int side, uint32_t text, Marks marks, int width)
     : _pictures(pictures), _side(side), _width(width > 0 ? width : side), _text(text), _marks(marks)
 {
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+
+    for (Beside &beside : _beside) {
+        if (_width > side) {
+            beside.image = lv_image_create(screen);
+            lv_image_set_inner_align(beside.image, LV_IMAGE_ALIGN_CONTAIN);
+            lv_obj_set_style_image_opa(beside.image, LV_OPA_40, 0);
+            lv_obj_add_flag(beside.image, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
 
     _blur = lv_image_create(screen);
     lv_obj_set_style_bg_color(_blur, lv_color_hex(0x22242B), 0);
@@ -137,13 +177,46 @@ void GalleryView::set_preview(const Preview &preview)
     lv_obj_remove_flag(_blur, LV_OBJ_FLAG_HIDDEN);
 }
 
-void GalleryView::set_center(void *picture)
+void GalleryView::set_center(const lv_image_dsc_t *image)
 {
-    _center = picture;
-    const lv_image_dsc_t *image = picture ? _pictures.ready(picture) : nullptr;
+    _center = image != nullptr;
     lv_image_set_src(_image, image);
     if (image) {
         lv_obj_add_flag(_blur, LV_OBJ_FLAG_HIDDEN);
+        _shape_w = image->header.w, _shape_h = image->header.h;
+        place_beside();
+    }
+}
+
+void GalleryView::set_beside(int at, const std::string &address)
+{
+    Beside &beside = _beside[at];
+    if (!beside.image || address == beside.address) {
+        return;
+    }
+    lv_image_set_src(beside.image, nullptr); // Before the picture is freed
+    beside.address = address;
+    beside.shown = false;
+}
+
+// A high picture leaves room at both sides, and a wide one has all of the screen
+void GalleryView::place_beside()
+{
+    if (_width <= _side) {
+        return;
+    }
+    const int gap = _side / 40;
+    const int center = _shape_h > 0 ? static_cast<int>(std::min<int64_t>(_width, int64_t{_shape_w} * _side / _shape_h)) : _width;
+    const int room = (_width - center) / 2 - 2 * gap;
+    for (int at = 0; at < 2; ++at) {
+        lv_obj_t *image = _beside[at].image;
+        if (room < _side / 6 || !_beside[at].shown) {
+            lv_obj_add_flag(image, LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        lv_obj_set_size(image, room, _side * 7 / 10);
+        lv_obj_align(image, at == 0 ? LV_ALIGN_LEFT_MID : LV_ALIGN_RIGHT_MID, at == 0 ? gap : -gap, 0);
+        lv_obj_remove_flag(image, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -188,9 +261,7 @@ void GalleryView::set_title(const char *text)
 void GalleryView::release_all()
 {
     set_center(nullptr);                     // The image must stop showing a picture before it is freed
-    for (auto &[address, picture] : _loaded) {
-        _pictures.release(picture);
-    }
+    set_beside(0, ""), set_beside(1, "");
     _loaded.clear();
     _center_address.clear();
 }
@@ -234,21 +305,24 @@ void GalleryView::show(const Gallery &gallery, int shown)
     if (center_address != _center_address) {
         set_center(nullptr);
         _center_address = center_address;
+        _shape_w = _shape_h = 0;
     }
+    if (!_center && center && center->preview.height > 0) {
+        _shape_w = center->preview.width, _shape_h = center->preview.height;
+    }
+    for (int at = 0; at < 2; ++at) {
+        const int i = l.center + (at == 0 ? -1 : 1);
+        const bool there = l.center >= 0 && i >= 0 && static_cast<size_t>(i) < gallery.items.size();
+        set_beside(at, there && !gallery.app_away && !gallery.loading ? gallery.items[static_cast<size_t>(i)].image : "");
+    }
+    place_beside();
     for (auto it = _loaded.begin(); it != _loaded.end();) {
-        if (wanted.count(it->first) == 0) {
-            _pictures.release(it->second);
-            it = _loaded.erase(it);
-        } else {
-            ++it;
-        }
+        it = wanted.count(it->first) == 0 ? _loaded.erase(it) : std::next(it);
     }
     for (int i : l.keep) {                   // Nearest first, so the center starts loading first
         const std::string &address = gallery.items[i].image;
         if (!address.empty() && _loaded.count(address) == 0) {
-            if (void *picture = _pictures.load(address.c_str(), std::max(_side, _width))) {
-                _loaded[address] = picture;
-            }
+            _loaded[address] = std::make_unique<Wanted>(_pictures, address, std::max(_side, _width));
         }
     }
     set_title(center ? center->label.c_str() : "");
@@ -266,12 +340,18 @@ void GalleryView::poll()
             lv_obj_set_style_opa(_track, static_cast<lv_opa_t>(LV_OPA_COVER * (TRACK_MS + FADE_MS - since) / FADE_MS), 0);
         }
     }
-    if (_center_address.empty()) {
-        return;
-    }
-    auto it = _loaded.find(_center_address);
-    if (it != _loaded.end() && _center != it->second && _pictures.ready(it->second)) {
-        set_center(it->second);
+    for (auto &[address, picture] : _loaded) {
+        const lv_image_dsc_t *image = picture->ready();
+        if (image && !_center && address == _center_address) {
+            set_center(image);
+        }
+        for (Beside &beside : _beside) {
+            if (image && !beside.shown && !address.empty() && address == beside.address) {
+                beside.shown = true;
+                lv_image_set_src(beside.image, image);
+                place_beside();
+            }
+        }
     }
 }
 
