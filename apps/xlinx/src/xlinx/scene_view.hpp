@@ -72,6 +72,7 @@ private:
     void show_beside(const Panel &panel, int shown, double value);
     void show_column(const std::vector<PanelEntry> *entries);
     void lay_out_about();
+    void lay_out_about_words(int room);
     Disc bell_at() const;
     void lay_out_words(const Value &value);
     void show_value(const Value &value, double shown);
@@ -117,6 +118,7 @@ private:
     bool lay_out_row(Entry &e);             // One in a panel with values. True if it is as high as it wasn't
     bool _panel_values = false;             // Entries say how they are now
     std::string _panel_about;               // To keep the scroll position while it is about the same thing
+    bool _is_cut_by_engine = false;
     bool _has_to_be_read = false;           // An entry is `read_first`: then nothing of the text is cut if it can be helped
     bool _is_cut = false;                   // On a wide screen, where the text doesn't scroll
     int _panel_shown = -1;                  // The entry that was highlighted last
@@ -126,7 +128,7 @@ private:
     bool _wide;                             // Room for a column beside the scene
     int _scene_width = 0;                   // What the column leaves for it
     std::unique_ptr<RowList> _column;
-    lv_obj_t *_about = nullptr, *_about_picture = nullptr, *_about_title = nullptr, *_about_text = nullptr;
+    lv_obj_t *_about = nullptr, *_about_picture = nullptr, *_about_title = nullptr, *_about_text = nullptr, *_about_why = nullptr;
 
     lv_obj_t *_backdrop, *_arc, *_value_title, *_reading;
     std::string _backdrop_address;

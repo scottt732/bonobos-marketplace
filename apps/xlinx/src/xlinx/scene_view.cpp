@@ -166,7 +166,9 @@ SceneView::SceneView(lv_obj_t *screen, Pictures pictures, Fonts fonts, Input inp
         lv_image_set_inner_align(_about_picture, LV_IMAGE_ALIGN_CONTAIN);
         _about_title = label(_about, fonts.normal, _colors.text, LV_PCT(100));
         _about_text = label(_about, fonts.small, _colors.quiet, LV_PCT(100));
-        for (lv_obj_t *l : {_about_title, _about_text}) {
+        _about_why = label(_about, fonts.small, _colors.text, LV_PCT(100));
+        lv_label_set_text(_about_why, "Too long to answer here");
+        for (lv_obj_t *l : {_about_title, _about_text, _about_why}) {
             lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_LEFT, 0);
         }
         set_hidden(_panel_title, true);
@@ -343,7 +345,7 @@ bool SceneView::is_covered() const
 
 bool SceneView::shows_all_text() const
 {
-    return _page == _panel_page && _has_to_be_read && !_is_cut && !is_covered();
+    return _page == _panel_page && _has_to_be_read && !_is_cut && !_is_cut_by_engine && !is_covered();
 }
 
 void SceneView::tapped(lv_point_t point)
@@ -493,6 +495,7 @@ void SceneView::show(const Scene &scene)
             _has_to_be_read = has_to_be_read;
             _panel_about.clear();           // It is laid out in another way
         }
+        _is_cut_by_engine = scene.panel->cut;
         if (_wide) {
             show_beside(*scene.panel, scene.shown, scene.shown_value);
         } else {
@@ -898,8 +901,8 @@ void SceneView::lay_out_about()
 {
     // The picture gives way to words that have to be read
     const auto *ready = _has_to_be_read ? nullptr : static_cast<const lv_image_dsc_t *>(lv_image_get_src(_about_picture));
-    _is_cut = false;
     set_hidden(_about_picture, !ready);
+    set_hidden(_about_why, true);
     lv_obj_update_layout(_about);
     const int wide = lv_obj_get_content_width(_about), high = lv_obj_get_content_height(_about);
     int room = high;
@@ -909,6 +912,17 @@ void SceneView::lay_out_about()
         lv_obj_set_size(_about_picture, std::max(fits * w / h, 1), std::max(fits, 1));
         room -= fits + panel_gap(_side);
     }
+    lay_out_about_words(room);
+    if (_has_to_be_read && (_is_cut || _is_cut_by_engine)) {    // Why the answers are dim. The words give way to it
+        set_hidden(_about_why, false);
+        lv_obj_update_layout(_about);
+        lay_out_about_words(room - lv_obj_get_height(_about_why) - panel_gap(_side));
+    }
+}
+
+void SceneView::lay_out_about_words(int room)
+{
+    _is_cut = false;
     for (lv_obj_t *l : {_about_title, _about_text}) {
         const bool none = !lv_label_get_text(l)[0];
         set_hidden(l, none);
