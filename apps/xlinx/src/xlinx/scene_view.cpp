@@ -3,6 +3,7 @@
 #include "xlinx/mark.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
@@ -976,6 +977,37 @@ void SceneView::show_value(const Value &value, double shown)
     }
     lv_label_set_text(_reading, reading(value, shown).c_str());
     lv_arc_set_value(_arc, permille(value, shown));
+    show_marks(value);
+}
+
+// Dots on the way of the arc, where the dial stops
+void SceneView::show_marks(const Value &value)
+{
+    std::vector<int> places;
+    for (const double mark : value.marks) {
+        places.push_back(permille(value, mark));
+    }
+    if (places == _mark_places) {
+        return;                             // Not at every turn of the dial
+    }
+    _mark_places = places;
+    while (_mark_dots.size() < places.size()) {
+        lv_obj_t *dot = plain(_value_page);
+        lv_obj_set_size(dot, _side / 60, _side / 60);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(dot, lv_color_hex(_colors.text), 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        _mark_dots.push_back(dot);
+    }
+    const float radius = static_cast<float>(_side - _side / 23) / 2 - static_cast<float>(_side) / 66;
+    for (size_t i = 0; i < _mark_dots.size(); i++) {
+        set_hidden(_mark_dots[i], i >= places.size());
+        if (i < places.size()) {
+            const float angle = (135 + 0.27f * static_cast<float>(places[i])) * 3.14159265f / 180;
+            const double right = radius * cosf(angle), down = radius * cosf(angle - 3.14159265f / 2);
+            lv_obj_align(_mark_dots[i], LV_ALIGN_CENTER, std::lround(right), std::lround(down));
+        }
+    }
 }
 
 // The picture behind a value; "" for none

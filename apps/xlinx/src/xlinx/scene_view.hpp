@@ -76,6 +76,7 @@ private:
     Disc bell_at() const;
     void lay_out_words(const Value &value);
     void show_value(const Value &value, double shown);
+    void show_marks(const Value &value);
     void show_notice(const std::optional<Notice> &notice);
     void show_waiting(const std::optional<Waiting> &waiting);
     void hide_notice();
@@ -131,6 +132,8 @@ private:
     lv_obj_t *_about = nullptr, *_about_picture = nullptr, *_about_title = nullptr, *_about_text = nullptr, *_about_why = nullptr;
 
     lv_obj_t *_backdrop, *_arc, *_value_title, *_reading;
+    std::vector<lv_obj_t *> _mark_dots;     // As many as a value has had at most
+    std::vector<int> _mark_places;          // Where those that are shown are, of 1000
     std::string _backdrop_address;
     std::unique_ptr<Wanted> _backdrop_picture;
     bool _backdrop_shown = false;
