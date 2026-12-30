@@ -12,9 +12,6 @@
     "apps/convert": {
       "component": "convert"
     },
-    "apps/kit": {
-      "component": "kit"
-    },
     "apps/lock": {
       "component": "lock"
     },
