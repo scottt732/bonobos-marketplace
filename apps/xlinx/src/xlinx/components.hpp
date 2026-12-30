@@ -48,6 +48,8 @@ public:
         bool says_part = false, says_value = false;
     };
     virtual bool draws(const Together &) const { return false; }        // If not, they stay rows
+    // The same of a choice that says all of its options: it is one thing with one part, and a tap names an option
+    virtual bool draws_choice(const PanelEntry &) const { return false; }
     // As value(), in a place as wide as the screen. Beside what can be touched a finger scrolls
     virtual Whole whole(lv_obj_t *, const Together &, const std::vector<Part> &, const std::string & /*view*/) { return {}; }
 };

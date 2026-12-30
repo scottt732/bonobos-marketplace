@@ -9,12 +9,15 @@
 #include <utility>
 #include "arxenal/cards.hpp"
 #include "arxenal/cells.hpp"
+#include "arxenal/choose.hpp"
 #include "arxenal/colour.hpp"
 #include "arxenal/colour_math.hpp"
+#include "arxenal/controls.hpp"
 #include "arxenal/days.hpp"
 #include "arxenal/letters.hpp"
 #include "arxenal/media.hpp"
 #include "arxenal/mixing.hpp"
+#include "arxenal/moves.hpp"
 #include "arxenal/pickers.hpp"
 #include "arxenal/shaping.hpp"
 #include "arxenal/surfaces.hpp"
@@ -26,6 +29,25 @@ namespace {
 
 // Those of `together` there
 constexpr const char *WHOLES[] = {"range_slider", "cell", "pad", "time_picker", "color_picker", "weekdays", "channels", "envelope", "mixer_strip", "transport"};
+
+// Those of a choice
+constexpr const char *CHOICES[] = {"segmented", "radio", "tabs", "wheel", "bottom_bar"};
+
+template <size_t N> bool is_one(const char *const (&names)[N], const std::string &component)
+{
+    return std::any_of(std::begin(names), std::end(names), [&](const char *name) { return component == name; });
+}
+
+// Two of them have all of their options beside each other, each with the same part of the width. A row says more than names that are cut
+bool fits(const PanelEntry &choice)
+{
+    constexpr size_t LETTERS = 42;
+    const std::string &name = choice.shown_as->component;
+    return (name != "segmented" && name != "bottom_bar") || std::all_of(choice.options.begin(), choice.options.end(), [&](const Option &one) {
+        const auto letters = std::count_if(one.label.begin(), one.label.end(), [](char c) { return (c & 0xC0) != 0x80; });
+        return (static_cast<size_t>(letters) + 2) * choice.options.size() <= LETTERS;
+    });
+}
 
 const std::string *word(const Looks &looks, const char *name)
 {
@@ -90,6 +112,7 @@ struct ArxenalComponents::Several {
     std::string made_for;
     std::string view, held;             // As of a Way
     std::map<std::string, Has> parts;
+    std::vector<Option> options;        // Of a choice
     std::function<void()> follow;       // Brings it to what the parts are now. None of it calls back
     std::map<std::string, int> given;   // Of those that say all their parts at once: what they had before a hand came
     Input input;
@@ -142,7 +165,15 @@ struct ArxenalComponents::Several {
             }
         }
     }
-    void tap(const std::string &name) const { input.gesture("tap", part(name)->is.id.c_str()); }
+    // The kit shows at once what a hand has chosen. Here that is only asked for: it stays at what the engine says, which may be no
+    void ask(const std::string &id) const
+    {
+        input.gesture("tap", id.c_str());
+        if (follow) {
+            follow();
+        }
+    }
+    void tap(const std::string &name) const { ask(part(name)->is.id); }
     std::function<void()> press(const std::string &name) const
     {
         return has(name) ? std::function<void()>([this, name] { tap(name); }) : nullptr;
@@ -186,9 +217,9 @@ ArxenalComponents::~ArxenalComponents() = default;
 std::string ArxenalComponents::draws(const char *screen, const char *touch)
 {
     std::string wholes;
-    for (const char *name : WHOLES) {
-        wholes += std::string(",\"") + name + "\":{}";
-    }
+    const auto add = [&](const char *name) { wholes += std::string(",\"") + name + "\":{}"; };
+    std::for_each(std::begin(WHOLES), std::end(WHOLES), add);
+    std::for_each(std::begin(CHOICES), std::end(CHOICES), add);
     return std::string(R"({"surfaces":{")") + screen + R"(":{"arxenal":)" + std::to_string(arx::CATALOGUE_VERSION) +
            R"(,"components":{"card_hand":{"items":)" + std::to_string(arx::CardHand::MOST) + R"(},"fader":{},"dial":{})" + wholes + R"(}}},"components":{")" + touch + R"(":{"input":{"gestures":{"drag":"adjust"}}}}})";
 }
@@ -622,6 +653,47 @@ template <class S> Made make(const ShownAs &shown_as, lv_obj_t *place, S &its, c
          : name == "weekdays" ? make_weekdays(place, its, look) : make_transport(place, its);
 }
 
+// A choice with all of its options. What is chosen is what the engine says: a tap only asks for it
+template <class S> int chosen_of(const S &its)
+{
+    const auto at = std::find_if(its.options.begin(), its.options.end(), [](const Option &one) { return one.on; });
+    return at == its.options.end() ? -1 : static_cast<int>(at - its.options.begin());
+}
+
+template <class S, class Options, class Create> Made make_choice(lv_obj_t *place, S &its, const Look &look, Options options, Create create)
+{
+    options.label = look.label, options.width = look.width, options.chosen = chosen_of(its);
+    options.on_change = [&its](int to) {
+        if (to >= 0 && static_cast<size_t>(to) < its.options.size()) {
+            its.ask(its.options[static_cast<size_t>(to)].id);
+        }
+    };
+    const auto made = create(place, std::move(options));
+    its.follow = [&its, made] { made->choose(chosen_of(its)); };
+    return made;
+}
+
+template <class S> Made make_choice(const std::string &name, lv_obj_t *place, S &its, const Look &look)
+{
+    if (name == "wheel") {
+        arx::WheelOptions options;
+        for (const Option &one : its.options) {
+            options.items.push_back(one.label), options.ids.push_back(one.id);
+        }
+        return make_choice(place, its, look, std::move(options), arx::wheel);
+    }
+    std::vector<arx::Choice> choices;
+    for (const Option &one : its.options) {
+        choices.push_back({one.id, one.label});
+    }
+    const auto made = [&](auto options, auto create) {
+        options.choices = std::move(choices);
+        return make_choice(place, its, look, std::move(options), create);
+    };
+    return name == "radio" ? made(arx::RadioOptions(), arx::radio) : name == "tabs" ? made(arx::TabsOptions(), arx::tabs)
+         : name == "bottom_bar" ? made(arx::BottomBarOptions(), arx::bottom_bar) : made(arx::SegmentedOptions(), arx::segmented);
+}
+
 // What the app calls the parts. The switches of a strip have only a letter, so where two would be the same they keep the kit's
 std::vector<arx::PartName> names_of(const Together &together, const std::vector<Components::Part> &parts)
 {
@@ -646,7 +718,12 @@ std::vector<arx::PartName> names_of(const Together &together, const std::vector<
 
 bool ArxenalComponents::draws(const Together &together) const
 {
-    return std::any_of(std::begin(WHOLES), std::end(WHOLES), [&](const char *name) { return together.shown_as.component == name; });
+    return is_one(WHOLES, together.shown_as.component);
+}
+
+bool ArxenalComponents::draws_choice(const PanelEntry &entry) const
+{
+    return entry.shown_as && is_one(CHOICES, entry.shown_as->component) && fits(entry);
 }
 
 Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &together, const std::vector<Part> &parts, const std::string &view)
@@ -662,11 +739,16 @@ Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &toge
     its.input = _input;
     its.view = view;
     its.parts.clear();
+    its.options = parts.size() == 1 ? parts.front().is->options : std::vector<Option>();
+    const bool is_choice = !its.options.empty();
     const int side = lv_obj_get_style_width(place, LV_PART_MAIN);
     std::string made_for = std::to_string(side) + together.shown_as.component + '\n' + together.label;
     for (const auto &[name, look] : together.shown_as.looks) {
         const std::string *said = std::get_if<std::string>(&look);
         made_for += '\n' + name + '=' + (said ? *said : std::get<bool>(look) ? "yes" : "no");
+    }
+    for (const Option &one : its.options) {
+        made_for += '\n' + one.id + ' ' + one.label;
     }
     for (const Part &part : parts) {
         its.parts[part.is->part] = {*part.is, part.shown};
@@ -682,8 +764,11 @@ Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &toge
         its.made_for = std::move(made_for);
         its.stage = stage_on(place, theme(false));
         lv_obj_add_flag(place, LV_OBJ_FLAG_EVENT_BUBBLE);
-        its.drawn = make(together.shown_as, place, its, {together.label, tone(together.shown_as.looks), _metrics.round ? side * 3 / 4 : side - _metrics.px(16), side});
-        its.drawn->set_part_names(names_of(together, parts));
+        const Look look{together.label, tone(together.shown_as.looks), _metrics.round ? side * 3 / 4 : side - _metrics.px(16), side};
+        its.drawn = is_choice ? make_choice(together.shown_as.component, place, its, look) : make(together.shown_as, place, its, look);
+        if (!is_choice) {
+            its.drawn->set_part_names(names_of(together, parts));
+        }
         hears_finger(its.drawn->obj(), its);
     }
     its.follow();
@@ -698,10 +783,20 @@ Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &toge
             on = part.is->part, held = part.held;
         }
     }
-    its.drawn->set_disabled_parts(std::move(off));
-    its.drawn->set_marked_part(on, held);       // The dial is the scene's: Theme::without_dial
     const int reach = _metrics.px(8), height = its.drawn->size().h;     // What it draws beyond its box, such as a shadow
     lv_obj_align(its.drawn->obj(), LV_ALIGN_TOP_MID, 0, reach);
+    if (is_choice) {
+        // The dial is on all of it, as on a row, and a press opens the list. One that is off isn't so to the kit: a tap asks why
+        lv_obj_set_style_outline_width(its.drawn->obj(), on.empty() ? 0 : _metrics.px(3), 0);
+        lv_style_value_t pad{};                 // lv_obj_set_style_outline_pad isn't among what BonobOS 0.2 offers to apps
+        pad.num = _metrics.px(4);
+        lv_obj_set_local_style_prop(its.drawn->obj(), LV_STYLE_OUTLINE_PAD, pad, 0);
+        lv_obj_set_style_outline_color(its.drawn->obj(), lv_color_hex(_skin.colors.focus), 0);
+        lv_obj_set_style_radius(its.drawn->obj(), _metrics.px(14), 0);
+        return {height + 2 * reach, false, true, true};
+    }
+    its.drawn->set_disabled_parts(std::move(off));
+    its.drawn->set_marked_part(on, held);       // The dial is the scene's: Theme::without_dial
     const std::string &name = together.shown_as.component;
     // `writes` in protocol/arxenal/shown_as.json, from version 14 on
     const bool writes = name == "mixer_strip" ? on == "level" : name == "transport" ? on == "tempo" : name != "cell" && name != "color_picker" && name != "weekdays";

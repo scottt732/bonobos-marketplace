@@ -10,7 +10,7 @@
 
 namespace xlinx {
 
-// Draws a fader, a dial, a hand of cards, and the ten that are several controls in one, with Arxenal. Call everything on the LVGL task.
+// Draws a fader, a dial, a hand of cards, the ten that are several controls in one, and the five that a choice can be, with Arxenal. Call everything on the LVGL task.
 //
 // Nothing here changes anything by itself. What a person does goes to the engine, and what is drawn follows what the device
 // shows: the engine's word, and what this device is ahead of it. Arxenal keeps what a finger holds until that is up.
@@ -28,6 +28,7 @@ public:
     void value(lv_obj_t *place, const Value &value, double shown, const std::string &text, const std::string &view) override;
     void rows(lv_obj_t *place, const Rows &rows, int shown) override;
     bool draws(const Together &together) const override;
+    bool draws_choice(const PanelEntry &entry) const override;
     Whole whole(lv_obj_t *place, const Together &together, const std::vector<Part> &parts, const std::string &view) override;
 
 private:

@@ -846,7 +846,8 @@ int SceneView::whole_of(const Panel &panel, const PanelEntry &entry) const
         return -1;
     }
     const auto at = std::find_if(panel.together.begin(), panel.together.end(), [&](const Together &one) { return one.id == entry.together; });
-    return at == panel.together.end() || !_components->draws(*at) ? -1 : static_cast<int>(at - panel.together.begin());
+    const bool draws = at != panel.together.end() && (entry.options.empty() ? _components->draws(*at) : _components->draws_choice(entry));
+    return draws ? static_cast<int>(at - panel.together.begin()) : -1;
 }
 
 // It stands where the first of its parts is
@@ -936,6 +937,7 @@ bool SceneView::show_whole(const Whole &one, const Panel &panel, int shown, doub
         below += (below.empty() ? "" : "  ") + says;
     }
     lv_label_set_text(one.part, below.c_str());
+    set_hidden(one.part, parts.size() == 1);                // Of a choice nothing ever stands there
     lv_obj_set_style_text_color(one.part, lv_color_hex(edited ? _colors.accent : _colors.text), 0);
     lv_obj_set_style_opa(one.box, !any ? LV_OPA_40 : panel.editing && !edited ? LV_OPA_50 : LV_OPA_COVER, 0);
     return drawn.height != before;
