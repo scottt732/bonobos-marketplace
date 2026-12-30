@@ -842,6 +842,7 @@ lv_obj_t *SceneView::build_whole(int which)
     lv_obj_set_flex_flow(one.box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(one.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(one.box, panel_gap(_side), 0);
+    lv_obj_set_style_pad_bottom(one.box, 2 * panel_gap(_side), 0);
     one.name = label(one.box, _fonts.small, _colors.quiet, _side * 2 / 3);
     cut(one.name, 1);
     one.place = plain(one.box);
