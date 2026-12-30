@@ -884,16 +884,24 @@ lv_obj_t *SceneView::build_whole(const Panel &panel, int which, lv_obj_t *page, 
     return one.box;
 }
 
-bool SceneView::has_finger_on_whole() const
+const SceneView::Whole *SceneView::under_finger() const
 {
-    bool pressed = false;
     for (const Whole &one : _wholes) {
+        bool pressed = false;
         lv_obj_tree_walk(one.place, [](lv_obj_t *obj, void *to) {
             *static_cast<bool *>(to) |= lv_obj_has_state(obj, LV_STATE_PRESSED);
             return LV_OBJ_TREE_WALK_NEXT;
         }, &pressed);
+        if (pressed) {
+            return &one;
+        }
     }
-    return pressed;
+    return nullptr;
+}
+
+bool SceneView::is_whole(const lv_obj_t *place) const
+{
+    return std::any_of(_wholes.begin(), _wholes.end(), [&](const Whole &one) { return one.place == place; });
 }
 
 // Below it stands which part the dial is on, and how that is if it isn't written there. True if it is as high as it wasn't
@@ -1004,6 +1012,9 @@ void SceneView::lay_out_text()
 
 void SceneView::show_panel(const Panel &panel, int shown, double value, const std::string &view)
 {
+    const Whole *under = under_finger();    // That stays under it: elsewhere, the finger would say another value
+    const lv_obj_t *held = under ? under->place : nullptr;
+    const int held_at = held ? top_of(held) : 0;
     const auto says_how = [&](const PanelEntry &is) { return whole_of(panel, is) < 0 && (is.range || !is.says.empty()); };
     const bool values = std::any_of(panel.entries.begin(), panel.entries.end(), says_how);
     set_hidden(_panel_title, panel.title.empty());
@@ -1081,7 +1092,7 @@ void SceneView::show_panel(const Panel &panel, int shown, double value, const st
     const bool there = shown >= 0 && static_cast<size_t>(shown) < _entries.size();
     const std::string on = there ? panel.entries[static_cast<size_t>(shown)].id + (panel.editing ? " " + std::to_string(value) : "") : "";
     const bool by_finger = lv_obj_get_scroll_y(_panel_page) != _panel_at && !_wholes.empty();
-    const bool goes_there = _has_to_be_read ? !begins && shown != _panel_shown : begins || ((!by_finger || on != _panel_on) && !has_finger_on_whole());
+    const bool goes_there = _has_to_be_read ? !begins && shown != _panel_shown : begins || ((!by_finger || on != _panel_on) && !held);
     _panel_shown = shown;
     _panel_on = on;
     if (goes_there && there) {
@@ -1096,11 +1107,17 @@ void SceneView::show_panel(const Panel &panel, int shown, double value, const st
     } else if (begins) {
         _panel_at = 0;
     }
+    if (held && is_whole(held)) {
+        _panel_at += scroll_back(_panel_page, held, held_at);
+    }
 }
 
 // On a wide screen: what it is about on the left, and all that can be done as rows on the right
 void SceneView::show_beside(const Panel &panel, int shown, double value, const std::string &view)
 {
+    const Whole *under = under_finger();    // As in show_panel
+    const lv_obj_t *held = under ? under->place : nullptr;
+    const int held_at = held ? top_of(held) : 0;
     const bool any = !panel.entries.empty();
     const bool nothing = panel.title.empty() && panel.text.empty() && panel.image.empty();
     const int margin = _side / 24, left = !any ? _width : nothing ? margin : _width * 42 / 100;
@@ -1124,7 +1141,10 @@ void SceneView::show_beside(const Panel &panel, int shown, double value, const s
         }
     }
     drop_wholes(false);                     // First: where the list is scrolled to depends on what is in it
-    _column->show(panel.entries, shown, panel.editing, value, boxes, has_finger_on_whole());
+    _column->show(panel.entries, shown, panel.editing, value, boxes, held && is_whole(held));
+    if (held && is_whole(held)) {
+        _column->keep_at(held, held_at);
+    }
     lv_obj_set_style_text_opa(_about, panel.editing ? LV_OPA_50 : LV_OPA_COVER, 0);
     picture(panel.image);
     const std::string about = panel.image + "\n" + panel.title + "\n" + panel.text + (any ? "" : "\n");

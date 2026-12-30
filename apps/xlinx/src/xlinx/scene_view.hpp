@@ -79,7 +79,8 @@ private:
     // `which`: of the panel's `together`, as in Whole
     lv_obj_t *build_whole(const Panel &panel, int which, lv_obj_t *page, int width);
     void drop_wholes(bool all);             // Those that aren't on the page now
-    bool has_finger_on_whole() const;
+    const Whole *under_finger() const;      // Null: there is none, or no finger is on one
+    bool is_whole(const lv_obj_t *place) const;     // Still
     bool show_whole(const Whole &one, const Panel &panel, int shown, double value, const std::string &view);
     bool is_drawn(const lv_obj_t *obj) const;
     void show_beside(const Panel &panel, int shown, double value, const std::string &view);

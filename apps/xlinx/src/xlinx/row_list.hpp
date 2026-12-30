@@ -9,6 +9,10 @@
 
 namespace xlinx {
 
+int top_of(const lv_obj_t *obj);            // On the glass
+// Scrolls a page until `obj`, which is in it, is at `top` again. How far that was
+int scroll_back(lv_obj_t *page, const lv_obj_t *obj, int top);
+
 // What can be done, one under the other, on a screen with the width for it: a sign, the name, and how it is now. A range
 // has its value in its row, and is changed there.
 class RowList {
@@ -21,6 +25,8 @@ public:
     // be there for several, where the first of them is. held: a finger is on one, so nothing goes anywhere.
     void show(const std::vector<PanelEntry> &entries, int chosen = -1, bool editing = false, double value = 0, const std::vector<lv_obj_t *> &instead = {},
               bool held = false);
+    // One of `instead`, or what is in it, is back at this height of the glass, whatever came or went above it
+    void keep_at(const lv_obj_t *obj, int top);
     void forget(const lv_obj_t *box);       // One of `instead`, before it is deleted
     lv_obj_t *root() const { return _list; }
     int room() const;                       // The width that a row has

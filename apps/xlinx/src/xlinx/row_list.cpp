@@ -106,6 +106,23 @@ RowList::Row RowList::build(const PanelEntry &entry)
     return row;
 }
 
+int top_of(const lv_obj_t *obj)
+{
+    lv_area_t at = {};
+    lv_obj_get_coords(obj, &at);
+    return at.y1;
+}
+
+int scroll_back(lv_obj_t *page, const lv_obj_t *obj, int top)
+{
+    lv_obj_update_layout(page);
+    const int moved = top_of(obj) - top;
+    if (moved != 0) {
+        lv_obj_scroll_by(page, 0, -moved, LV_ANIM_OFF);     // Also past its end: the finger is what counts
+    }
+    return moved;
+}
+
 void RowList::show(const std::vector<PanelEntry> &entries, int chosen, bool editing, double value, const std::vector<lv_obj_t *> &instead, bool held)
 {
     const auto other = [&](size_t i) { return i < instead.size() ? instead[i] : nullptr; };
@@ -131,6 +148,7 @@ void RowList::show(const std::vector<PanelEntry> &entries, int chosen, bool edit
                 _rows.push_back(build(entries[i]));
                 continue;
             }
+            // The rows are new and stand behind it. For several entries it is one thing, where the first of them is
             if (std::none_of(_rows.begin(), _rows.end(), [&](const Row &row) { return row.box == box; })) {
                 lv_obj_move_to_index(box, -1);
             }
@@ -203,6 +221,11 @@ void RowList::show(const std::vector<PanelEntry> &entries, int chosen, bool edit
         _at = 0;
     }
     _on = on;
+}
+
+void RowList::keep_at(const lv_obj_t *obj, int top)
+{
+    _at += scroll_back(_list, obj, top);
 }
 
 void RowList::forget(const lv_obj_t *box)
