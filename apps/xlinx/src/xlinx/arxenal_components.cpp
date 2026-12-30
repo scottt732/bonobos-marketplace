@@ -5,12 +5,14 @@
 #include <cmath>
 #include <functional>
 #include <iterator>
+#include <set>
 #include <utility>
 #include "arxenal/cards.hpp"
 #include "arxenal/cells.hpp"
 #include "arxenal/colour.hpp"
 #include "arxenal/colour_math.hpp"
 #include "arxenal/days.hpp"
+#include "arxenal/letters.hpp"
 #include "arxenal/media.hpp"
 #include "arxenal/mixing.hpp"
 #include "arxenal/pickers.hpp"
@@ -543,11 +545,21 @@ template <class S> Made make_time_picker(lv_obj_t *place, S &its, const Look &lo
     arx::TimeOptions options;
     options.label = look.label;
     options.hour = its.whole("hour"), options.minute = its.whole("minute"), options.step = std::max(1, static_cast<int>(its.step("minute")));
-    options.on_change = [&its](int hour, int minute) { its.put_all({{"hour", hour}, {"minute", minute}}); };
+    const bool seconds = its.has("second");
+    if (seconds) {                              // Both are told of an hour then, and one of them is enough
+        options.second = its.whole("second");
+        options.on_time = [&its](int hour, int minute, int second) { its.put_all({{"hour", hour}, {"minute", minute}, {"second", second}}); };
+    } else {
+        options.on_change = [&its](int hour, int minute) { its.put_all({{"hour", hour}, {"minute", minute}}); };
+    }
     const auto made = arx::time_picker(place, std::move(options));
-    its.follow = [&its, made] {
+    its.follow = [&its, made, seconds] {
         made->set(its.whole("hour"), its.whole("minute"));
         its.given = {{"hour", made->hour()}, {"minute", made->minute()}};
+        if (seconds) {
+            made->set_second(its.whole("second"));
+            its.given["second"] = made->second().value_or(0);
+        }
     };
     return made;
 }
@@ -610,6 +622,26 @@ template <class S> Made make(const ShownAs &shown_as, lv_obj_t *place, S &its, c
          : name == "weekdays" ? make_weekdays(place, its, look) : make_transport(place, its);
 }
 
+// What the app calls the parts. The switches of a strip have only a letter, so where two would be the same they keep the kit's
+std::vector<arx::PartName> names_of(const Together &together, const std::vector<Components::Part> &parts)
+{
+    static const std::map<std::string, std::string> SWITCHES = {{"mute", "M"}, {"solo", "S"}, {"arm", "R"}};
+    const bool strip = together.shown_as.component == "mixer_strip";
+    std::set<std::string> letters;
+    bool clash = false;
+    for (const auto &part : parts) {
+        if (strip && SWITCHES.count(part.is->part)) {
+            clash = !letters.insert(arx::letters::upper(arx::letters::at(part.is->label, 0))).second || clash;
+        }
+    }
+    std::vector<arx::PartName> names;
+    for (const auto &part : parts) {
+        const auto kits = SWITCHES.find(part.is->part);
+        names.push_back({part.is->part, part.is->label, clash && kits != SWITCHES.end() ? kits->second : std::string()});
+    }
+    return names;
+}
+
 } // namespace
 
 bool ArxenalComponents::draws(const Together &together) const
@@ -651,18 +683,19 @@ Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &toge
         its.stage = stage_on(place, theme(false));
         lv_obj_add_flag(place, LV_OBJ_FLAG_EVENT_BUBBLE);
         its.drawn = make(together.shown_as, place, its, {together.label, tone(together.shown_as.looks), _metrics.round ? side * 3 / 4 : side - _metrics.px(16), side});
+        its.drawn->set_part_names(names_of(together, parts));
         hears_finger(its.drawn->obj(), its);
     }
     its.follow();
     std::vector<arx::DisabledPart> off;
-    std::string on, called;
+    std::string on;
     bool held = false;
     for (const Part &part : parts) {
         if (!part.is->enabled) {
             off.push_back({part.is->part, {}});
         }
         if (part.on) {
-            on = part.is->part, called = part.is->label, held = part.held;
+            on = part.is->part, held = part.held;
         }
     }
     its.drawn->set_disabled_parts(std::move(off));
@@ -672,9 +705,8 @@ Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &toge
     const std::string &name = together.shown_as.component;
     // `writes` in protocol/arxenal/shown_as.json, from version 14 on
     const bool writes = name == "mixer_strip" ? on == "level" : name == "transport" ? on == "tempo" : name != "cell" && name != "color_picker" && name != "weekdays";
-    // An envelope says "Sustain 70%" by itself, in its own words. Those of the app may be others, or in another language
-    const bool names = name == "envelope" && std::equal(on.begin(), on.end(), called.begin(), called.end(), [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? b - 'A' + 'a' : b); });
-    return {height + 2 * reach, name != "time_picker" && name != "transport" && name != "color_picker", names, writes};
+    // `names` there: an envelope writes "Sustain 70%" by itself, in the app's words
+    return {height + 2 * reach, name != "time_picker" && name != "transport" && name != "color_picker", name == "envelope", writes};
 }
 
 } // namespace xlinx
