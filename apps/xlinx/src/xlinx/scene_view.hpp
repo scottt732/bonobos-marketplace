@@ -69,7 +69,11 @@ private:
     void show_rows(const Rows &rows, int shown);
     Components::Room room_for(const std::optional<ShownAs> &shown_as, bool there);
     lv_obj_t *place_on(lv_obj_t *page, Components::Room room, const std::string &what);
-    void show_panel(const Panel &panel, int shown, double value);
+    void show_panel(const Panel &panel, int shown, double value, const std::string &view);
+    int whole_of(const Panel &panel, const PanelEntry &entry) const;
+    lv_obj_t *build_whole(int which);
+    bool show_whole(const Panel &panel, int which, int shown, double value, const std::string &view);
+    bool is_drawn(const lv_obj_t *obj) const;
     void show_beside(const Panel &panel, int shown, double value);
     void show_column(const std::vector<PanelEntry> *entries);
     void lay_out_about();
@@ -113,7 +117,13 @@ private:
         lv_obj_t *fill = nullptr;           // Only where a range is
         PanelEntry is;
         EntryLook look;
+        int whole = -1;                     // The one of the panel's `together` that it is drawn in: then it has no row
     };
+    struct Whole {
+        lv_obj_t *box, *name, *place, *part;
+        int which;
+    };
+    std::vector<Whole> _wholes;
     std::vector<Entry> _entries;
     static bool reads_only(const Entry &e);
     bool fit_reading(Entry &e);             // True if it is as high as it wasn't

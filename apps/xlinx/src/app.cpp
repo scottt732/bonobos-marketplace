@@ -189,6 +189,12 @@ xlinx::Scene read_scene()
     xlinx::Scene out = xlinx::scene_of(read_state(), ahead.selected_index, ahead.value);
     if (out.panel) {
         out.panel->editing = ahead.editing;
+        for (xlinx::PanelEntry &entry : out.panel->entries) {
+            double value = 0;
+            if (entry.range && bos_xlinx_ahead_of(entry.range->affordance.c_str(), &value)) {
+                entry.range->ahead = value;
+            }
+        }
     }
     out.notice = read_notice();             // Not one that was seen already
     return out;

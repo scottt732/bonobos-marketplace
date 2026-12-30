@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 #include "lvgl.h"
 #include "xlinx/scene_layout.hpp"
 
@@ -33,6 +34,19 @@ public:
     // scene's: a tap there is a tap on it. `text` is what to write for the value, and `view` the scene's, for Input::drag.
     virtual void value(lv_obj_t *place, const Value &value, double shown, const std::string &text, const std::string &view) = 0;
     virtual void rows(lv_obj_t *place, const Rows &rows, int shown) = 0;
+
+    // Some rows of a panel that are one thing, such as an envelope: Panel::together
+    struct Part {
+        const PanelEntry *is;
+        double shown;               // Of its range: ahead of the app by what is on its way
+    };
+    struct Whole {
+        int height;                 // Of what is drawn
+        bool says_name;             // If it doesn't, SceneView writes that above it
+    };
+    virtual bool draws(const Together &) const { return false; }        // If not, they stay rows
+    // As value(), in a place as wide as the screen. Beside what can be touched a finger scrolls
+    virtual Whole whole(lv_obj_t *, const Together &, const std::vector<Part> &, const std::string & /*view*/) { return {0, false}; }
 };
 
 } // namespace xlinx

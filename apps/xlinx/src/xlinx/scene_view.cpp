@@ -264,6 +264,13 @@ static bool inside(const lv_obj_t *obj, const lv_obj_t *place)
     return obj;
 }
 
+// Something that a library of components has drawn
+bool SceneView::is_drawn(const lv_obj_t *obj) const
+{
+    return obj && ((_place && inside(obj, _place)) ||
+                   (_page == _panel_page && std::any_of(_wholes.begin(), _wholes.end(), [&](const Whole &one) { return inside(obj, one.place); })));
+}
+
 void SceneView::on_event(lv_event_t *event)
 {
     auto *self = static_cast<SceneView *>(lv_event_get_user_data(event));
@@ -280,7 +287,7 @@ void SceneView::on_event(lv_event_t *event)
         self->_input.gesture("long_press", "");
         lv_indev_wait_release(indev);       // Moving on afterwards is not also a swipe
     } else if (code == LV_EVENT_GESTURE) {
-        if (lv_obj_t *on = self->_place ? lv_indev_get_active_obj() : nullptr; on && inside(on, self->_place)) {
+        if (lv_obj_t *on = lv_indev_get_active_obj(); self->is_drawn(on)) {
             if (!lv_obj_has_flag(on, LV_OBJ_FLAG_SCROLL_CHAIN_VER)) {
                 return;                     // It is being dragged, such as a fader
             }
@@ -404,7 +411,7 @@ void SceneView::tapped(lv_point_t point)
             around = {std::min(around.x1, area.x1), std::min(around.y1, area.y1), std::max(around.x2, area.x2),
                       std::max(around.y2, area.y2)};
             if (point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 && point.y <= area.y2) {
-                if (uncovered()) {
+                if (e.whole < 0 && uncovered()) {               // Beside what can be touched of a whole there is nothing
                     _input.gesture("tap", e.is.id.c_str());     // Also a dim one: the engine says why nothing happens
                 }
                 return;
@@ -520,7 +527,7 @@ void SceneView::show(const Scene &scene)
         if (_wide) {
             show_beside(*scene.panel, scene.shown, scene.shown_value);
         } else {
-            show_panel(*scene.panel, scene.shown, scene.shown_value);
+            show_panel(*scene.panel, scene.shown, scene.shown_value, scene.view);
         }
     } else if (scene.value) {
         only(_value_page);
@@ -714,19 +721,46 @@ bool SceneView::lay_out_row(Entry &e)
 
 void SceneView::build_entries(const Panel &panel)
 {
-    for (size_t i = 0; i < _entries.size(); ++i) {
-        if (i == 0 || _entries[i].line != _entries[i - 1].line) {
-            lv_obj_delete(_entries[i].line);
+    std::vector<lv_obj_t *> gone;           // Each once. The parts of a whole needn't follow one another
+    for (const Entry &e : _entries) {
+        if (std::find(gone.begin(), gone.end(), e.line) == gone.end()) {
+            gone.push_back(e.line);
+            lv_obj_delete(e.line);
         }
     }
     _entries.clear();
+    _wholes.clear();
     std::vector<EntryLook> looks;
     for (const PanelEntry &is : panel.entries) {
         looks.push_back(look_of(is));
     }
-    const std::vector<int> sizes = panel_line_sizes(looks);
+    std::vector<int> sizes;                 // 0: a part of a whole
+    for (size_t from = 0; from < looks.size();) {
+        if (whole_of(panel, panel.entries[from]) >= 0) {
+            sizes.push_back(0);
+            ++from;
+            continue;
+        }
+        size_t to = from;
+        while (to < looks.size() && whole_of(panel, panel.entries[to]) < 0) {
+            ++to;
+        }
+        for (const int size : panel_line_sizes({looks.begin() + static_cast<std::ptrdiff_t>(from), looks.begin() + static_cast<std::ptrdiff_t>(to)})) {
+            sizes.push_back(size);
+        }
+        from = to;
+    }
     size_t at = 0;
     for (const int size : sizes) {
+        if (size == 0) {
+            Entry e = {};
+            e.is = panel.entries[at];
+            e.look = looks[at++];
+            e.whole = whole_of(panel, e.is);
+            e.line = e.row = build_whole(e.whole);
+            _entries.push_back(e);
+            continue;
+        }
         lv_obj_t *line = nullptr;
         if (size > 1) {
             line = plain(_panel_page);
@@ -782,6 +816,74 @@ void SceneView::build_entries(const Panel &panel)
             _entries.push_back(e);
         }
     }
+}
+
+// Which of the panel's `together` this entry is drawn in, or -1: it is a row
+int SceneView::whole_of(const Panel &panel, const PanelEntry &entry) const
+{
+    if (entry.together.empty() || !_components || _wide || _has_to_be_read) {
+        return -1;
+    }
+    const auto at = std::find_if(panel.together.begin(), panel.together.end(), [&](const Together &one) { return one.id == entry.together; });
+    return at == panel.together.end() || !_components->draws(*at) ? -1 : static_cast<int>(at - panel.together.begin());
+}
+
+// It stands where the first of its parts is
+lv_obj_t *SceneView::build_whole(int which)
+{
+    const auto at = std::find_if(_wholes.begin(), _wholes.end(), [&](const Whole &one) { return one.which == which; });
+    if (at != _wholes.end()) {
+        return at->box;
+    }
+    Whole one = {};
+    one.which = which;
+    one.box = plain(_panel_page);
+    lv_obj_set_size(one.box, _side, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(one.box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(one.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(one.box, panel_gap(_side), 0);
+    one.name = label(one.box, _fonts.small, _colors.quiet, _side * 2 / 3);
+    cut(one.name, 1);
+    one.place = plain(one.box);
+    lv_obj_set_size(one.place, _side, 1);
+    one.part = label(one.box, _fonts.small, _colors.text, _side * 2 / 3);
+    cut(one.part, 1);
+    _wholes.push_back(one);
+    return one.box;
+}
+
+// Below it stands which part the dial is on, and how that is. True if it is as high as it wasn't
+bool SceneView::show_whole(const Panel &panel, int which, int shown, double value, const std::string &view)
+{
+    const Whole &one = _wholes[static_cast<size_t>(which)];
+    const Together &together = panel.together[static_cast<size_t>(one.which)];
+    std::vector<Components::Part> parts;
+    std::string on;
+    bool any = false, edited = false;
+    for (size_t i = 0; i < _entries.size(); ++i) {
+        const Entry &e = _entries[i];
+        if (e.whole != one.which) {
+            continue;
+        }
+        const bool is_shown = static_cast<int>(i) == shown, changes = is_shown && panel.editing;
+        const double now = !e.is.range ? 0 : changes ? value : e.is.range->shown();
+        parts.push_back({&e.is, now});
+        any = any || e.is.enabled;
+        edited = edited || changes;
+        if (is_shown) {
+            const std::string says = e.is.range ? reading(*e.is.range, now) : e.is.says;
+            on = e.is.label + (says.empty() ? "" : "  " + says);
+        }
+    }
+    const Components::Whole drawn = _components->whole(one.place, together, parts, view);
+    const int before = lv_obj_get_style_height(one.place, LV_PART_MAIN);
+    lv_obj_set_height(one.place, drawn.height);
+    set_hidden(one.name, drawn.says_name || together.label.empty());
+    lv_label_set_text(one.name, together.label.c_str());
+    lv_label_set_text(one.part, on.c_str());
+    lv_obj_set_style_text_color(one.part, lv_color_hex(edited ? _colors.accent : _colors.text), 0);
+    lv_obj_set_style_opa(one.box, !any ? LV_OPA_40 : panel.editing && !edited ? LV_OPA_50 : LV_OPA_COVER, 0);
+    return drawn.height != before;
 }
 
 // The title gets one line or two. What is short stands in the middle; what isn't starts near the top, and
@@ -853,9 +955,9 @@ void SceneView::lay_out_text()
     }
 }
 
-void SceneView::show_panel(const Panel &panel, int shown, double value)
+void SceneView::show_panel(const Panel &panel, int shown, double value, const std::string &view)
 {
-    const auto says_how = [](const PanelEntry &is) { return is.range || !is.says.empty(); };
+    const auto says_how = [&](const PanelEntry &is) { return whole_of(panel, is) < 0 && (is.range || !is.says.empty()); };
     const bool values = std::any_of(panel.entries.begin(), panel.entries.end(), says_how);
     set_hidden(_panel_title, panel.title.empty());
     set_hidden(_panel_text, panel.text.empty());
@@ -866,7 +968,7 @@ void SceneView::show_panel(const Panel &panel, int shown, double value)
     for (size_t i = 0; same && i < _entries.size(); ++i) {
         const PanelEntry &is = panel.entries[i];
         same = _entries[i].is.id == is.id && _entries[i].look == look_of(is) && _entries[i].is.reads == is.reads &&
-               _entries[i].is.range.has_value() == is.range.has_value();
+               _entries[i].is.range.has_value() == is.range.has_value() && _entries[i].whole == whole_of(panel, is);
     }
     _panel_values = values;
     if (!same) {
@@ -876,6 +978,9 @@ void SceneView::show_panel(const Panel &panel, int shown, double value)
     for (size_t i = 0; i < _entries.size(); ++i) {
         Entry &e = _entries[i];
         e.is = panel.entries[i];
+        if (e.whole >= 0) {
+            continue;
+        }
         const bool on = e.is.on.value_or(false);
         if (e.is.label != lv_label_get_text(e.label)) {
             lv_label_set_text(e.label, e.is.label.c_str());
@@ -898,7 +1003,7 @@ void SceneView::show_panel(const Panel &panel, int shown, double value)
         lv_obj_set_style_bg_opa(e.dot, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         std::string says = e.is.says;
         if (e.is.range) {
-            const double now = edited ? value : e.is.range->value;
+            const double now = edited ? value : e.is.range->shown();
             says = reading(*e.is.range, now);
             lv_obj_set_width(e.fill, _side * 3 / 4 * permille(*e.is.range, now) / 1000);
             lv_obj_set_style_bg_opa(e.fill, edited ? LV_OPA_80 : LV_OPA_30, 0);
@@ -909,6 +1014,9 @@ void SceneView::show_panel(const Panel &panel, int shown, double value)
         if (values && e.look != EntryLook::Alone) {
             other_height = lay_out_row(e) || other_height;
         }
+    }
+    for (size_t i = 0; i < _wholes.size(); ++i) {
+        other_height = show_whole(panel, static_cast<int>(i), shown, value, view) || other_height;
     }
     const std::string about = panel.title + "\n" + panel.text;
     if (about != _panel_about) {
@@ -927,7 +1035,12 @@ void SceneView::show_panel(const Panel &panel, int shown, double value)
     _panel_shown = shown;
     if (goes_there && shown >= 0 && static_cast<size_t>(shown) < _entries.size()) {
         lv_obj_update_layout(_panel_page);
-        lv_obj_scroll_to_view(_entries[static_cast<size_t>(shown)].line, LV_ANIM_OFF);
+        const Entry &e = _entries[static_cast<size_t>(shown)];
+        if (e.whole < 0) {
+            lv_obj_scroll_to_view(e.line, LV_ANIM_OFF);
+        } else {                            // It needs the wide part of the glass
+            lv_obj_scroll_to_y(_panel_page, lv_obj_get_y(e.line) + lv_obj_get_style_pad_top(_panel_page, LV_PART_MAIN) + lv_obj_get_height(e.line) / 2 - _side / 2, LV_ANIM_OFF);
+        }
     }
 }
 

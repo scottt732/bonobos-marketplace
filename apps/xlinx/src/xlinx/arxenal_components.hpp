@@ -1,14 +1,16 @@
 // sdks/esp-idf/xlinx/xlinx_arxenal/include/xlinx/arxenal_components.hpp
 #pragma once
 
+#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 #include "arxenal/theme.hpp"
 #include "xlinx/components.hpp"
 
 namespace xlinx {
 
-// Draws a fader, a dial and a hand of cards with Arxenal. Call everything on the LVGL task.
+// Draws a fader, a dial, a hand of cards, and the ten that are several controls in one, with Arxenal. Call everything on the LVGL task.
 //
 // Nothing here changes anything by itself. What a person does goes to the engine, and what is drawn follows what the device
 // shows: the engine's word, and what this device is ahead of it. Arxenal keeps what a finger holds until that is up.
@@ -25,10 +27,13 @@ public:
     Room room_for(const ShownAs &shown_as) const override;
     void value(lv_obj_t *place, const Value &value, double shown, const std::string &text, const std::string &view) override;
     void rows(lv_obj_t *place, const Rows &rows, int shown) override;
+    bool draws(const Together &together) const override;
+    Whole whole(lv_obj_t *place, const Together &together, const std::vector<Part> &parts, const std::string &view) override;
 
 private:
     struct Way;
     struct Hand;
+    struct Several;
     arx::Theme theme(bool turns) const;
     const arx::Skin _skin;
     const arx::Metrics _metrics;
@@ -36,6 +41,7 @@ private:
     const Input _input;
     std::unique_ptr<Way> _way;
     std::unique_ptr<Hand> _hand;
+    std::map<std::string, std::unique_ptr<Several>> _several;      // By the id of the whole
 };
 
 } // namespace xlinx

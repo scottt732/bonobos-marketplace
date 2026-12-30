@@ -4,8 +4,18 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <utility>
 #include "arxenal/cards.hpp"
+#include "arxenal/cells.hpp"
+#include "arxenal/colour.hpp"
+#include "arxenal/colour_math.hpp"
+#include "arxenal/days.hpp"
+#include "arxenal/media.hpp"
+#include "arxenal/mixing.hpp"
+#include "arxenal/pickers.hpp"
+#include "arxenal/shaping.hpp"
+#include "arxenal/surfaces.hpp"
 #include "arxenal/values.hpp"
 #include "lvgl_private.h"         // What a finger is tested with
 
@@ -13,6 +23,9 @@ namespace xlinx {
 namespace {
 
 constexpr int CARDS = 20;               // As many as the hand is made for: `most` in protocol/arxenal/shown_as.json
+
+// Those of `together` there
+constexpr const char *WHOLES[] = {"range_slider", "cell", "pad", "time_picker", "color_picker", "weekdays", "channels", "envelope", "mixer_strip", "transport"};
 
 const std::string *word(const Looks &looks, const char *name)
 {
@@ -83,6 +96,103 @@ struct ArxenalComponents::Hand {
     int shown = -1, first = 0;          // As in a list: which one is selected, and the place of the first card
 };
 
+// Several rows that are one thing. What a hand does to it is each part's own input: a range is put somewhere, and the others are tapped
+struct ArxenalComponents::Several {
+    struct Has {
+        PanelEntry is;
+        double shown = 0;
+    };
+    arx::Ref<arx::Stage> stage;
+    arx::Ref<arx::Component> drawn;
+    std::string made_for;
+    std::string view, held;             // As of a Way
+    std::map<std::string, Has> parts;
+    std::function<void()> follow;       // Brings it to what the parts are now. None of it calls back
+    std::map<std::string, int> given;   // Of those that say all their parts at once: what they had before a hand came
+    Input input;
+
+    const Has *part(const std::string &name) const
+    {
+        const auto at = parts.find(name);
+        return at == parts.end() ? nullptr : &at->second;
+    }
+    bool has(const std::string &name) const { return part(name); }
+    const Range *range(const std::string &name) const { return has(name) && part(name)->is.range ? &*part(name)->is.range : nullptr; }
+    std::string label(const std::string &name) const { return has(name) ? part(name)->is.label : std::string(); }
+    bool on(const std::string &name) const { return has(name) && part(name)->is.on.value_or(false); }
+    double at(const std::string &name) const { return has(name) ? part(name)->shown : 0; }
+    float number(const std::string &name) const { return static_cast<float>(at(name)); }
+    int whole(const std::string &name) const { return static_cast<int>(std::lround(at(name))); }
+    float min(const std::string &name) const { return range(name) ? static_cast<float>(range(name)->min) : 0; }
+    float max(const std::string &name) const { return range(name) ? static_cast<float>(range(name)->max) : 1; }
+    float step(const std::string &name) const { return range(name) ? static_cast<float>(range(name)->step) : 1; }
+    std::string unit(const std::string &name) const { return range(name) ? range(name)->unit : std::string(); }
+    int steps(const std::string &name) const
+    {
+        const Range *it = range(name);
+        return it && it->step > 0 ? std::max(1, static_cast<int>(std::lround((it->max - it->min) / it->step))) : 1;
+    }
+    float share(const std::string &name) const
+    {
+        const Range *it = range(name);
+        return it && it->max > it->min ? static_cast<float>((at(name) - it->min) / (it->max - it->min)) : 0;
+    }
+    void put_share(const std::string &name, double share) const
+    {
+        if (const Range *it = range(name); it && input.drag) {
+            input.drag(it->affordance.c_str(), std::clamp(share, 0.0, 1.0), held.c_str());
+        }
+    }
+    void put(const std::string &name, double value) const
+    {
+        if (const Range *it = range(name); it && it->max > it->min) {
+            put_share(name, (value - it->min) / (it->max - it->min));
+        }
+    }
+    // Only what a hand has changed
+    void put_all(const std::map<std::string, int> &all)
+    {
+        for (const auto &[name, value] : all) {
+            if (has(name) && value != given[name]) {
+                given[name] = value;
+                put(name, value);
+            }
+        }
+    }
+    void tap(const std::string &name) const { input.gesture("tap", part(name)->is.id.c_str()); }
+    std::function<void()> press(const std::string &name) const
+    {
+        return has(name) ? std::function<void()>([this, name] { tap(name); }) : nullptr;
+    }
+    std::function<void(bool)> flip(const std::string &name) const
+    {
+        return has(name) ? std::function<void(bool)>([this, name](bool) { tap(name); }) : nullptr;
+    }
+    // What to write for a part, as in its row. `counts_shares`: the kit has the value as a share of the way
+    arx::Says words(const std::string &name, bool counts_shares = false) const
+    {
+        return arx::Says([this, name, counts_shares](float is) {
+            const Range *it = range(name);
+            if (!it) {
+                return std::string();
+            }
+            const double value = counts_shares ? it->min + std::round(static_cast<double>(is) * (it->max - it->min) / it->step) * it->step : static_cast<double>(is);
+            const double near = it->step / 1000;
+            return reading(*it, std::abs(value - it->value) < near ? it->value : value);
+        });
+    }
+    // The same only where the app has words. If not, the kit writes the number
+    arx::Says own_words(const std::string &name) const { return range(name) && !range(name)->says.empty() ? words(name) : arx::Says(); }
+    std::vector<arx::Mark> marks(const std::string &name) const
+    {
+        std::vector<arx::Mark> all;
+        for (const double mark : range(name) ? range(name)->marks : std::vector<double>()) {
+            all.push_back({static_cast<float>(mark)});
+        }
+        return all;
+    }
+};
+
 ArxenalComponents::ArxenalComponents(arx::Skin skin, arx::Metrics metrics, arx::Fonts fonts, Input input)
     : _skin(std::move(skin)), _metrics(metrics), _fonts(fonts), _input(input), _way(std::make_unique<Way>()), _hand(std::make_unique<Hand>())
 {
@@ -92,8 +202,12 @@ ArxenalComponents::~ArxenalComponents() = default;
 
 std::string ArxenalComponents::draws(const char *screen, const char *touch)
 {
-    return std::string(R"({"surfaces":{")") + screen + R"(":{"arxenal":12,"components":{"card_hand":{"items":)" + std::to_string(CARDS) +
-           R"(},"fader":{},"dial":{}}}},"components":{")" + touch + R"(":{"input":{"gestures":{"drag":"adjust"}}}}})";
+    std::string wholes;
+    for (const char *name : WHOLES) {
+        wholes += std::string(",\"") + name + "\":{}";
+    }
+    return std::string(R"({"surfaces":{")") + screen + R"(":{"arxenal":13,"components":{"card_hand":{"items":)" + std::to_string(CARDS) +
+           R"(},"fader":{},"dial":{})" + wholes + R"(}}},"components":{")" + touch + R"(":{"input":{"gestures":{"drag":"adjust"}}}}})";
 }
 
 Components::Room ArxenalComponents::room_for(const ShownAs &shown_as) const
@@ -108,6 +222,18 @@ arx::Theme ArxenalComponents::theme(bool turns) const
     arx::Metrics metrics = turns ? _metrics : _metrics.without_dial();
     metrics.dial_turns_only = turns;
     return {_skin, metrics, _fonts, {}};
+}
+
+// A finger on any part of it: what it does is for the view that is there now
+template <class T> static void hears_finger(lv_obj_t *drawn, T &its)
+{
+    lv_obj_tree_walk(drawn, [](lv_obj_t *obj, void *to) {
+        lv_obj_add_event_cb(obj, [](lv_event_t *event) {
+            T &one = *static_cast<T *>(lv_event_get_user_data(event));
+            one.held = one.view;
+        }, static_cast<lv_event_code_t>(LV_EVENT_PRESSED | LV_EVENT_PREPROCESS), to);
+        return LV_OBJ_TREE_WALK_NEXT;
+    }, &its);
 }
 
 static arx::Ref<arx::Stage> stage_on(lv_obj_t *place, const arx::Theme &theme)
@@ -181,10 +307,7 @@ void ArxenalComponents::value(lv_obj_t *place, const Value &value, double shown,
             way.drawn = arx::fader(place, std::move(options));
         }
         lv_obj_center(way.drawn->obj());
-        lv_obj_add_event_cb(way.drawn->obj(), [](lv_event_t *event) {
-            Way &its = *static_cast<Way *>(lv_event_get_user_data(event));
-            its.held = its.view;
-        }, static_cast<lv_event_code_t>(LV_EVENT_PRESSED | LV_EVENT_PREPROCESS), &way);
+        hears_finger(way.drawn->obj(), way);
     }
     if (value.unknown) {
         way.drawn->set_unknown();
@@ -240,6 +363,323 @@ void ArxenalComponents::rows(lv_obj_t *place, const Rows &rows, int shown)
     if (at >= 0 && at < static_cast<int>(rows.items.size()) && (hand.stage->focused() != hand.drawn.get() || hand.stage->focused_stop() != at || !hand.stage->shows_focus())) {
         hand.stage->turn_to(hand.drawn.get(), at);
     }
+}
+
+// --- several controls in one ------------------------------------------------------------------------------------------
+
+namespace {
+
+using Made = arx::Ref<arx::Component>;
+const char *const STAGES[] = {"attack", "hold", "decay", "sustain", "release"};
+const char *const WEEK[] = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"};
+
+struct Look {
+    std::string label;
+    arx::Tone tone;
+    int width, side;                    // Of the column, and of the screen
+};
+
+template <class S> Made make_pad(lv_obj_t *place, S &its, const Look &look)
+{
+    arx::XyFieldOptions options;
+    options.label = look.label;
+    options.x = "x", options.y = "y", options.can_choose = false;
+    options.width = look.width, options.size = look.side * 48 / 100;
+    for (const char *name : {"x", "y"}) {
+        arx::XyTarget one;
+        one.id = name, one.label = its.label(name), one.unit = its.unit(name);
+        one.value = its.number(name), one.min = its.min(name), one.max = its.max(name), one.step = its.step(name);
+        one.marks = its.marks(name), one.says = its.own_words(name);
+        options.targets.push_back(std::move(one));
+    }
+    options.on_change = [&its](const std::string &name, float value) { its.put(name, static_cast<double>(value)); };
+    const auto made = arx::xy_field(place, std::move(options));
+    its.follow = [&its, made] {
+        for (const char *name : {"x", "y"}) {
+            made->set_says(name, its.own_words(name)), made->set(name, its.number(name));
+        }
+    };
+    return made;
+}
+
+template <class S> Made make_range_slider(lv_obj_t *place, S &its, const Look &look)
+{
+    arx::RangeSliderOptions options;
+    options.label = look.label;
+    options.low = its.number("low"), options.high = its.number("high");
+    options.min = its.min("low"), options.max = its.max("high"), options.step = its.step("low"), options.unit = its.unit("low");
+    options.width = look.width;
+    options.low_says = its.own_words("low"), options.high_says = its.own_words("high");
+    options.on_change = [&its](float low, float high) {
+        for (const auto &[name, value] : {std::pair("low", low), std::pair("high", high)}) {
+            if (std::abs(value - its.number(name)) > its.step(name) / 1000) {
+                its.put(name, static_cast<double>(value));
+            }
+        }
+    };
+    const auto made = arx::range_slider(place, std::move(options));
+    its.follow = [&its, made] {
+        made->set_low_says(its.own_words("low")), made->set_high_says(its.own_words("high"));
+        made->set(its.number("low"), its.number("high"));
+    };
+    return made;
+}
+
+template <class S> Made make_envelope(lv_obj_t *place, S &its, const Look &look)
+{
+    arx::EnvelopeOptions options;
+    options.label = look.label, options.tone = look.tone, options.width = look.width;
+    for (const char *name : STAGES) {
+        if (!its.has(name)) {
+            continue;
+        }
+        arx::EnvelopeStage stage;
+        stage.id = name, stage.label = its.label(name);
+        if (std::string(name) == "sustain") {
+            stage.level = its.share(name), stage.level_steps = its.steps(name), stage.level_says = its.words(name, true);
+        } else {
+            // It falls to where the next one is, and to nothing without one
+            stage.fixed = true, stage.place = its.share(name), stage.steps = its.steps(name), stage.time_says = its.words(name, true);
+            if (std::string(name) == "release" || (std::string(name) == "decay" && !its.has("sustain"))) {
+                stage.level = 0.0f;
+            } else if (std::string(name) != "decay") {
+                stage.level = 1.0f;
+            }
+        }
+        options.stages.push_back(std::move(stage));
+    }
+    options.on_change = [&its](const std::string &name, const std::string &, float share) { its.put_share(name, static_cast<double>(share)); };
+    const auto made = arx::envelope(place, std::move(options));
+    its.follow = [&its, made] {
+        for (const char *name : STAGES) {
+            if (its.has(name)) {
+                const bool level = std::string(name) == "sustain";
+                level ? made->set(name, {}, its.share(name)) : made->set(name, its.share(name), {});
+            }
+        }
+    };
+    return made;
+}
+
+template <class S> Made make_mixer_strip(lv_obj_t *place, S &its, const Look &look)
+{
+    arx::MixerStripOptions options;
+    options.label = look.label, options.tone = look.tone;
+    options.level = its.number("level"), options.min = its.min("level"), options.max = its.max("level"), options.level_steps = its.steps("level");
+    options.level_says = its.words("level");
+    options.length = look.side * (its.has("pan") ? 19 : 36) / 100;
+    options.on_level = [&its](float value) { its.put("level", static_cast<double>(value)); };
+    const bool even = its.min("pan") == -its.max("pan");        // From left to right the kit has words of its own
+    if (its.has("pan")) {
+        options.pan = its.number("pan"), options.pan_min = its.min("pan"), options.pan_max = its.max("pan"), options.pan_step = its.step("pan");
+        options.pan_middle = (options.pan_min + options.pan_max) / 2;
+        options.pan_says = even ? its.own_words("pan") : its.words("pan");
+        options.on_pan = [&its](float value) { its.put("pan", static_cast<double>(value)); };
+    }
+    options.mute = its.on("mute"), options.solo = its.on("solo"), options.arm = its.on("arm");
+    options.on_mute = its.flip("mute"), options.on_solo = its.flip("solo"), options.on_arm = its.flip("arm");
+    const auto made = arx::mixer_strip(place, std::move(options));
+    its.follow = [&its, made] {
+        made->set_level(its.number("level"));
+        if (its.has("pan")) {
+            made->set_pan(its.number("pan"));
+        }
+        made->set_mute(its.on("mute")), made->set_solo(its.on("solo")), made->set_arm(its.on("arm"));
+    };
+    return made;
+}
+
+template <class S> Made make_cell(lv_obj_t *place, S &its, const Look &look, const std::string *color)
+{
+    arx::CellOptions options;
+    options.label = look.label, options.tone = look.tone;
+    options.on = its.on("on"), options.amount = its.share("amount"), options.step = 1.0f / static_cast<float>(its.steps("amount"));
+    if (uint32_t rgba = 0; color && arx::colour::parse(*color, rgba)) {
+        options.color = arx::colour::rgb_of(rgba);
+    }
+    options.size = look.side * 36 / 100;
+    options.amount_says = its.words("amount", true);
+    options.on_change = its.flip("on");
+    options.on_amount = [&its](float share) { its.put_share("amount", static_cast<double>(share)); };
+    const auto made = arx::cell(place, std::move(options));
+    its.follow = [&its, made] { made->set(its.on("on"), its.share("amount")); };
+    return made;
+}
+
+template <class S> uint32_t rgba_of(const S &its)
+{
+    const auto byte = [&](const char *name) { return static_cast<uint32_t>(std::clamp(its.whole(name), 0, 255)); };
+    const int alpha = its.has("alpha") ? arx::colour::alpha_at(std::clamp(its.whole("alpha"), 0, 100)) : 255;
+    return arx::colour::with_alpha(byte("red") << 16 | byte("green") << 8 | byte("blue"), alpha);
+}
+
+template <class S> Made make_channels(lv_obj_t *place, S &its, const Look &look)
+{
+    const auto text = [&its] { return its.has("alpha") ? arx::colour::rgba_text(rgba_of(its)) : arx::colour::rgb_text(arx::colour::rgb_of(rgba_of(its))); };
+    const auto split = [](uint32_t rgba) {
+        return std::map<std::string, int>{{"red", rgba >> 24 & 255}, {"green", rgba >> 16 & 255}, {"blue", rgba >> 8 & 255}, {"alpha", arx::colour::percent_of(arx::colour::alpha_of(rgba))}};
+    };
+    arx::ChannelsOptions options;
+    options.label = look.label, options.value = text(), options.alpha = its.has("alpha"), options.width = look.width;
+    options.step = static_cast<int>(its.step("red"));
+    options.on_change = [&its, split](const std::string &, uint32_t rgba) { its.put_all(split(rgba)); };
+    const auto made = arx::channels(place, std::move(options));
+    its.follow = [&its, made, text, split] {
+        made->set_value(text());
+        its.given = split(made->rgba());
+    };
+    return made;
+}
+
+template <class S> Made make_color_picker(lv_obj_t *place, S &its, const Look &look)
+{
+    arx::ColorOptions options;
+    options.size = look.side * 60 / 100;        // Its name wouldn't fit in the middle
+    options.hue = std::min(its.whole("hue"), 359), options.light = its.whole("light");
+    options.saturation = its.has("saturation") ? its.whole("saturation") : -1, options.alpha = its.has("alpha") ? its.whole("alpha") : -1;
+    options.on_change = [&its](const arx::PickedColor &now) {
+        its.put_all({{"hue", now.hue}, {"saturation", now.saturation}, {"light", now.light}, {"alpha", now.alpha}});
+    };
+    const auto made = arx::color_picker(place, std::move(options));
+    const auto have = [made] { return std::map<std::string, int>{{"hue", made->hue()}, {"saturation", made->saturation()}, {"light", made->light()}, {"alpha", made->alpha()}}; };
+    its.follow = [&its, made, have] {
+        std::map<std::string, int> now = have();
+        bool same = true;
+        for (const auto &[name, value] : now) {
+            same = same && (!its.has(name) || value == (name == "hue" ? std::min(its.whole(name), 359) : its.whole(name)));
+        }
+        if (!same && its.has("saturation")) {
+            const auto part = [&](const char *name, int otherwise) { return static_cast<float>(its.has(name) ? its.whole(name) : otherwise); };
+            const uint32_t rgb = arx::colour::from_hsl({part("hue", 0), part("saturation", 100) / 100, part("light", 50) / 100});
+            made->set_rgba(arx::colour::with_alpha(rgb, arx::colour::alpha_at(static_cast<int>(part("alpha", 100)))));
+        } else if (!same) {
+            made->set(std::min(its.whole("hue"), 359), its.whole("light"));
+        }
+        its.given = have();
+    };
+    return made;
+}
+
+template <class S> Made make_time_picker(lv_obj_t *place, S &its, const Look &look)
+{
+    arx::TimeOptions options;
+    options.label = look.label;
+    options.hour = its.whole("hour"), options.minute = its.whole("minute"), options.step = std::max(1, static_cast<int>(its.step("minute")));
+    options.on_change = [&its](int hour, int minute) { its.put_all({{"hour", hour}, {"minute", minute}}); };
+    const auto made = arx::time_picker(place, std::move(options));
+    its.follow = [&its, made] {
+        made->set(its.whole("hour"), its.whole("minute"));
+        its.given = {{"hour", made->hour()}, {"minute", made->minute()}};
+    };
+    return made;
+}
+
+template <class S> Made make_weekdays(lv_obj_t *place, S &its, const Look &look)
+{
+    const auto days = [&its] {
+        std::vector<std::string> all;
+        std::copy_if(std::begin(WEEK), std::end(WEEK), std::back_inserter(all), [&](const char *day) { return its.on(day); });
+        return all;
+    };
+    arx::WeekdaysOptions options;
+    options.label = look.label, options.days = days(), options.width = look.width;
+    options.on_change = [&its](const std::vector<std::string> &now) {
+        for (const char *day : WEEK) {      // Against what it showed: the engine may not have heard of the day before
+            const int on = std::find(now.begin(), now.end(), day) != now.end();
+            if (std::exchange(its.given[day], on) != on) {
+                its.tap(day);
+            }
+        }
+    };
+    const auto made = arx::weekdays(place, std::move(options));
+    its.follow = [&its, made, days] {
+        made->set_days(days());
+        for (const char *day : WEEK) {
+            its.given[day] = its.on(day);
+        }
+    };
+    return made;
+}
+
+template <class S> Made make_transport(lv_obj_t *place, S &its)
+{
+    arx::TransportOptions options;
+    options.playing = its.on("play"), options.record = its.on("record"), options.loop = its.on("loop"), options.metronome = its.on("metronome");
+    options.on_play = its.flip("play"), options.on_record = its.flip("record"), options.on_loop = its.flip("loop"), options.on_metronome = its.flip("metronome");
+    options.on_previous = its.press("previous"), options.on_next = its.press("next"), options.on_stop = its.press("stop");
+    if (its.has("tempo")) {
+        options.tempo = its.number("tempo"), options.slowest = its.min("tempo"), options.fastest = its.max("tempo"), options.tempo_step = its.step("tempo");
+        options.tempo_says = its.own_words("tempo");
+        options.on_tempo = [&its](float value) { its.put("tempo", static_cast<double>(value)); };
+    }
+    const auto made = arx::transport(place, std::move(options));
+    its.follow = [&its, made] {
+        made->set_playing(its.on("play")), made->set_record(its.on("record")), made->set_loop(its.on("loop")), made->set_metronome(its.on("metronome"));
+        if (its.has("tempo")) {
+            made->set_tempo_says(its.own_words("tempo")), made->set_tempo(its.number("tempo"));
+        }
+    };
+    return made;
+}
+
+template <class S> Made make(const ShownAs &shown_as, lv_obj_t *place, S &its, const Look &look)
+{
+    const std::string &name = shown_as.component;
+    return name == "pad" ? make_pad(place, its, look) : name == "range_slider" ? make_range_slider(place, its, look)
+         : name == "envelope" ? make_envelope(place, its, look) : name == "mixer_strip" ? make_mixer_strip(place, its, look)
+         : name == "cell" ? make_cell(place, its, look, word(shown_as.looks, "color")) : name == "channels" ? make_channels(place, its, look)
+         : name == "color_picker" ? make_color_picker(place, its, look) : name == "time_picker" ? make_time_picker(place, its, look)
+         : name == "weekdays" ? make_weekdays(place, its, look) : make_transport(place, its);
+}
+
+} // namespace
+
+bool ArxenalComponents::draws(const Together &together) const
+{
+    return std::any_of(std::begin(WHOLES), std::end(WHOLES), [&](const char *name) { return together.shown_as.component == name; });
+}
+
+Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &together, const std::vector<Part> &parts, const std::string &view)
+{
+    for (auto one = _several.begin(); one != _several.end();) {         // What has gone with its page
+        one = one->second->drawn || one->first == together.id ? std::next(one) : _several.erase(one);
+    }
+    std::unique_ptr<Several> &kept = _several[together.id];
+    if (!kept) {
+        kept = std::make_unique<Several>();
+    }
+    Several &its = *kept;
+    its.input = _input;
+    its.view = view;
+    its.parts.clear();
+    std::string made_for = together.shown_as.component + '\n' + together.label;
+    for (const auto &[name, look] : together.shown_as.looks) {
+        const std::string *said = std::get_if<std::string>(&look);
+        made_for += '\n' + name + '=' + (said ? *said : std::get<bool>(look) ? "yes" : "no");
+    }
+    for (const Part &part : parts) {
+        its.parts[part.is->part] = {*part.is, part.shown};
+        made_for += '\n' + part.is->part + ' ' + part.is->id + ' ' + part.is->label;
+        if (const auto &range = part.is->range) {
+            made_for += ' ' + std::to_string(range->min) + ' ' + std::to_string(range->max) + ' ' + std::to_string(range->step) + ' ' + range->unit + (range->says.empty() ? "" : " says");
+            for (const double mark : range->marks) {
+                made_for += ' ' + std::to_string(mark);
+            }
+        }
+    }
+    if (!its.drawn || !its.stage || its.stage->root() != place || its.made_for != made_for) {
+        its.made_for = std::move(made_for);
+        its.stage = stage_on(place, theme(false));
+        lv_obj_add_flag(place, LV_OBJ_FLAG_EVENT_BUBBLE);
+        const int side = lv_obj_get_style_width(place, LV_PART_MAIN);
+        its.drawn = make(together.shown_as, place, its, {together.label, tone(together.shown_as.looks), side * 3 / 4, side});
+        hears_finger(its.drawn->obj(), its);
+    }
+    its.follow();
+    const int reach = _metrics.px(8), height = its.drawn->size().h;     // What it draws beyond its box, such as a shadow
+    lv_obj_align(its.drawn->obj(), LV_ALIGN_TOP_MID, 0, reach);
+    const std::string &name = together.shown_as.component;
+    return {height + 2 * reach, name != "time_picker" && name != "transport" && name != "color_picker"};
 }
 
 } // namespace xlinx
