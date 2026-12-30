@@ -846,7 +846,7 @@ int SceneView::whole_of(const Panel &panel, const PanelEntry &entry) const
         return -1;
     }
     const auto at = std::find_if(panel.together.begin(), panel.together.end(), [&](const Together &one) { return one.id == entry.together; });
-    const bool draws = at != panel.together.end() && (entry.options.empty() ? _components->draws(*at) : _components->draws_choice(entry));
+    const bool draws = at != panel.together.end() && (entry.options.empty() ? _components->draws(*at) : _components->draws_choice(entry, _wide ? std::min(_column->room(), _side) : _side));
     return draws ? static_cast<int>(at - panel.together.begin()) : -1;
 }
 

@@ -28,7 +28,7 @@ public:
     void value(lv_obj_t *place, const Value &value, double shown, const std::string &text, const std::string &view) override;
     void rows(lv_obj_t *place, const Rows &rows, int shown) override;
     bool draws(const Together &together) const override;
-    bool draws_choice(const PanelEntry &entry) const override;
+    bool draws_choice(const PanelEntry &entry, int side) const override;
     Whole whole(lv_obj_t *place, const Together &together, const std::vector<Part> &parts, const std::string &view) override;
 
 private:
@@ -36,6 +36,7 @@ private:
     struct Hand;
     struct Several;
     arx::Theme theme(bool turns) const;
+    int width_in(int side) const;           // Of what stands in a place that is so wide
     const arx::Skin _skin;
     const arx::Metrics _metrics;
     const arx::Fonts _fonts;

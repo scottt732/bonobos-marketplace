@@ -38,15 +38,27 @@ template <size_t N> bool is_one(const char *const (&names)[N], const std::string
     return std::any_of(std::begin(names), std::end(names), [&](const char *name) { return component == name; });
 }
 
-// Two of them have all of their options beside each other, each with the same part of the width. A row says more than names that are cut
-bool fits(const PanelEntry &choice)
+std::vector<arx::Choice> choices_of(const std::vector<Option> &options)
 {
-    constexpr size_t LETTERS = 42;
+    std::vector<arx::Choice> choices;
+    for (const Option &one : options) {
+        choices.push_back({one.id, one.label});
+    }
+    return choices;
+}
+
+// Two of them have all of their options beside each other, each with the same part of the width. A row says more than names that
+// are cut. The others have a line for each, or move sideways
+bool fits(const PanelEntry &choice, const arx::Theme &theme, int width)
+{
+    const auto asks = [&](auto options, auto &&says) {
+        options.choices = choices_of(choice.options);
+        return says(options, theme, width);
+    };
     const std::string &name = choice.shown_as->component;
-    return (name != "segmented" && name != "bottom_bar") || std::all_of(choice.options.begin(), choice.options.end(), [&](const Option &one) {
-        const auto letters = std::count_if(one.label.begin(), one.label.end(), [](char c) { return (c & 0xC0) != 0x80; });
-        return (static_cast<size_t>(letters) + 2) * choice.options.size() <= LETTERS;
-    });
+    return name == "segmented"    ? asks(arx::SegmentedOptions(), arx::Segmented::fits)
+           : name == "bottom_bar" ? asks(arx::BottomBarOptions(), arx::BottomBar::fits)
+                                  : true;
 }
 
 const std::string *word(const Looks &looks, const char *name)
@@ -682,12 +694,8 @@ template <class S> Made make_choice(const std::string &name, lv_obj_t *place, S 
         }
         return make_choice(place, its, look, std::move(options), arx::wheel);
     }
-    std::vector<arx::Choice> choices;
-    for (const Option &one : its.options) {
-        choices.push_back({one.id, one.label});
-    }
     const auto made = [&](auto options, auto create) {
-        options.choices = std::move(choices);
+        options.choices = choices_of(its.options);
         return make_choice(place, its, look, std::move(options), create);
     };
     return name == "radio" ? made(arx::RadioOptions(), arx::radio) : name == "tabs" ? made(arx::TabsOptions(), arx::tabs)
@@ -721,9 +729,14 @@ bool ArxenalComponents::draws(const Together &together) const
     return is_one(WHOLES, together.shown_as.component);
 }
 
-bool ArxenalComponents::draws_choice(const PanelEntry &entry) const
+int ArxenalComponents::width_in(int side) const
 {
-    return entry.shown_as && is_one(CHOICES, entry.shown_as->component) && fits(entry);
+    return _metrics.round ? side * 3 / 4 : side - _metrics.px(16);
+}
+
+bool ArxenalComponents::draws_choice(const PanelEntry &entry, int side) const
+{
+    return entry.shown_as && is_one(CHOICES, entry.shown_as->component) && fits(entry, theme(false), width_in(side));
 }
 
 Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &together, const std::vector<Part> &parts, const std::string &view)
@@ -764,7 +777,7 @@ Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &toge
         its.made_for = std::move(made_for);
         its.stage = stage_on(place, theme(false));
         lv_obj_add_flag(place, LV_OBJ_FLAG_EVENT_BUBBLE);
-        const Look look{together.label, tone(together.shown_as.looks), _metrics.round ? side * 3 / 4 : side - _metrics.px(16), side};
+        const Look look{together.label, tone(together.shown_as.looks), width_in(side), side};
         its.drawn = is_choice ? make_choice(together.shown_as.component, place, its, look) : make(together.shown_as, place, its, look);
         if (!is_choice) {
             its.drawn->set_part_names(names_of(together, parts));
