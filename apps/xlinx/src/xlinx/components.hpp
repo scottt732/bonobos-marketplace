@@ -39,14 +39,17 @@ public:
     struct Part {
         const PanelEntry *is;
         double shown;               // Of its range: ahead of the app by what is on its way
+        bool on = false, held = false;      // The dial goes from part to part. While it holds one, it changes that
     };
     struct Whole {
         int height;                 // Of what is drawn
         bool says_name;             // If it doesn't, SceneView writes that above it
+        // Of the part that the dial is on. What it doesn't say SceneView writes below it
+        bool says_part = false, says_value = false;
     };
     virtual bool draws(const Together &) const { return false; }        // If not, they stay rows
     // As value(), in a place as wide as the screen. Beside what can be touched a finger scrolls
-    virtual Whole whole(lv_obj_t *, const Together &, const std::vector<Part> &, const std::string & /*view*/) { return {0, false}; }
+    virtual Whole whole(lv_obj_t *, const Together &, const std::vector<Part> &, const std::string & /*view*/) { return {}; }
 };
 
 } // namespace xlinx

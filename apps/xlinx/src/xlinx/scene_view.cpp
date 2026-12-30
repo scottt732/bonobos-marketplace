@@ -881,13 +881,13 @@ bool SceneView::has_finger_on_whole() const
     return pressed;
 }
 
-// Below it stands which part the dial is on, and how that is. True if it is as high as it wasn't
+// Below it stands which part the dial is on, and how that is if it isn't written there. True if it is as high as it wasn't
 bool SceneView::show_whole(const Panel &panel, int which, int shown, double value, const std::string &view)
 {
     const Whole &one = _wholes[static_cast<size_t>(which)];
     const Together &together = panel.together[static_cast<size_t>(one.which)];
     std::vector<Components::Part> parts;
-    std::string on;
+    std::string on, says;
     bool any = false, edited = false;
     for (size_t i = 0; i < _entries.size(); ++i) {
         const Entry &e = _entries[i];
@@ -896,12 +896,12 @@ bool SceneView::show_whole(const Panel &panel, int which, int shown, double valu
         }
         const bool is_shown = static_cast<int>(i) == shown, changes = is_shown && panel.editing;
         const double now = !e.is.range ? 0 : changes ? value : e.is.range->shown();
-        parts.push_back({&e.is, now});
+        parts.push_back({&e.is, now, is_shown, changes});
         any = any || e.is.enabled;
         edited = edited || changes;
         if (is_shown) {
-            const std::string says = e.is.range ? reading(*e.is.range, now) : e.is.says;
-            on = e.is.label + (says.empty() ? "" : "  " + says);
+            on = e.is.label;
+            says = e.is.range ? reading(*e.is.range, now) : e.is.says;
         }
     }
     const Components::Whole drawn = _components->whole(one.place, together, parts, view);
@@ -909,7 +909,11 @@ bool SceneView::show_whole(const Panel &panel, int which, int shown, double valu
     lv_obj_set_height(one.place, drawn.height);
     set_hidden(one.name, drawn.says_name || together.label.empty());
     lv_label_set_text(one.name, together.label.c_str());
-    lv_label_set_text(one.part, on.c_str());
+    std::string below = drawn.says_part ? "" : on;
+    if (!drawn.says_value && !says.empty()) {
+        below += (below.empty() ? "" : "  ") + says;
+    }
+    lv_label_set_text(one.part, below.c_str());
     lv_obj_set_style_text_color(one.part, lv_color_hex(edited ? _colors.accent : _colors.text), 0);
     lv_obj_set_style_opa(one.box, !any ? LV_OPA_40 : panel.editing && !edited ? LV_OPA_50 : LV_OPA_COVER, 0);
     return drawn.height != before;

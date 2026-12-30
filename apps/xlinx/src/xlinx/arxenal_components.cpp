@@ -17,12 +17,10 @@
 #include "arxenal/shaping.hpp"
 #include "arxenal/surfaces.hpp"
 #include "arxenal/values.hpp"
-#include "lvgl_private.h"         // What a finger is tested with
+#include "arxenal/version.hpp"
 
 namespace xlinx {
 namespace {
-
-constexpr int CARDS = 20;               // As many as the hand is made for: `most` in protocol/arxenal/shown_as.json
 
 // Those of `together` there
 constexpr const char *WHOLES[] = {"range_slider", "cell", "pad", "time_picker", "color_picker", "weekdays", "channels", "envelope", "mixer_strip", "transport"};
@@ -58,23 +56,6 @@ arx::FillFrom fill(const Looks &looks, arx::FillFrom otherwise)
     const std::string *said = word(looks, "fill");
     return !said ? otherwise : *said == "zero" ? arx::FillFrom::Zero : *said == "start" ? arx::FillFrom::Start
          : *said == "none" ? arx::FillFrom::None : otherwise;
-}
-
-// Only some of a component takes a finger. Beside that it is the scene's, as if nothing were there
-void takes_only(arx::Component *one, std::function<bool(int x, int y)> where)
-{
-    auto *kept = new std::function<bool(int, int)>(std::move(where));
-    lv_obj_add_flag(one->obj(), LV_OBJ_FLAG_ADV_HITTEST);
-    lv_obj_add_event_cb(one->obj(), [](lv_event_t *event) {
-        auto *at = static_cast<lv_hit_test_info_t *>(lv_event_get_param(event));
-        lv_area_t area;
-        lv_obj_get_coords(lv_event_get_target_obj(event), &area);
-        const auto &takes = *static_cast<std::function<bool(int, int)> *>(lv_event_get_user_data(event));
-        at->res = at->res && takes(at->point->x - area.x1, at->point->y - area.y1);
-    }, LV_EVENT_HIT_TEST, kept);
-    lv_obj_add_event_cb(one->obj(), [](lv_event_t *event) {
-        delete static_cast<std::function<bool(int, int)> *>(lv_event_get_user_data(event));
-    }, LV_EVENT_DELETE, kept);
 }
 
 } // namespace
@@ -206,8 +187,8 @@ std::string ArxenalComponents::draws(const char *screen, const char *touch)
     for (const char *name : WHOLES) {
         wholes += std::string(",\"") + name + "\":{}";
     }
-    return std::string(R"({"surfaces":{")") + screen + R"(":{"arxenal":13,"components":{"card_hand":{"items":)" + std::to_string(CARDS) +
-           R"(},"fader":{},"dial":{})" + wholes + R"(}}},"components":{")" + touch + R"(":{"input":{"gestures":{"drag":"adjust"}}}}})";
+    return std::string(R"({"surfaces":{")") + screen + R"(":{"arxenal":)" + std::to_string(arx::CATALOGUE_VERSION) +
+           R"(,"components":{"card_hand":{"items":)" + std::to_string(arx::CardHand::MOST) + R"(},"fader":{},"dial":{})" + wholes + R"(}}},"components":{")" + touch + R"(":{"input":{"gestures":{"drag":"adjust"}}}}})";
 }
 
 Components::Room ArxenalComponents::room_for(const ShownAs &shown_as) const
@@ -287,12 +268,8 @@ void ArxenalComponents::value(lv_obj_t *place, const Value &value, double shown,
             options.size = lv_obj_get_style_width(place, LV_PART_MAIN) * 23 / 24;
             // The app's own words, and none for a value that a finger is ahead with and that nobody has words for yet
             options.says = arx::Says([this](float at) { return std::fabs(static_cast<double>(at) - _way->shown) < _way->step / 2 ? _way->text : std::string(); });
-            const arx::Ref<arx::Dial> made = arx::dial(place, std::move(options));
-            way.drawn = made;
-            takes_only(way.drawn.get(), [one = made.get()](int x, int y) {      // The ring, and not what it is around
-                const float middle = static_cast<float>(one->size().w) / 2;
-                return std::hypot(static_cast<float>(x) - middle, static_cast<float>(y) - middle) > middle * 0.7f;
-            });
+            options.lets_through = true;        // What isn't its ring is the scene's
+            way.drawn = arx::dial(place, std::move(options));
         } else {
             arx::FaderOptions options;
             options.label = value.title;
@@ -333,6 +310,7 @@ void ArxenalComponents::rows(lv_obj_t *place, const Rows &rows, int shown)
         options.id = "cards";              // And no label: SceneView writes the prompt above it, and what the card is called below
         options.cards = std::move(cards);
         options.fan = yes(rows.shown_as->looks, "fan", true);
+        options.lets_through = true;            // What isn't a card is the scene's
         // The one that stands out is played, and another one is gone to first: they are narrow, and a card played can't be taken back
         options.on_play = [this](const std::string &id) {
             const std::vector<arx::HandCard> &all = _hand->drawn->cards();
@@ -348,7 +326,6 @@ void ArxenalComponents::rows(lv_obj_t *place, const Rows &rows, int shown)
             }
         };
         hand.drawn = arx::card_hand(place, std::move(options));
-        takes_only(hand.drawn.get(), [one = hand.drawn.get()](int x, int y) { return one->under(x, y) >= 0; });
         lv_obj_center(hand.drawn->obj());
     } else {
         const std::vector<arx::HandCard> &is = hand.drawn->cards();
@@ -534,7 +511,8 @@ template <class S> Made make_channels(lv_obj_t *place, S &its, const Look &look)
 template <class S> Made make_color_picker(lv_obj_t *place, S &its, const Look &look)
 {
     arx::ColorOptions options;
-    options.size = look.side * 60 / 100;        // Its name wouldn't fit in the middle
+    options.size = look.side * 60 / 100;
+    options.empty_middle = true;                // What would be there stands above and below it
     options.hue = std::min(its.whole("hue"), 359), options.light = its.whole("light");
     options.saturation = its.has("saturation") ? its.whole("saturation") : -1, options.alpha = its.has("alpha") ? its.whole("alpha") : -1;
     options.on_change = [&its](const arx::PickedColor &now) {
@@ -609,7 +587,7 @@ template <class S> Made make_transport(lv_obj_t *place, S &its)
     options.on_previous = its.press("previous"), options.on_next = its.press("next"), options.on_stop = its.press("stop");
     if (its.has("tempo")) {
         options.tempo = its.number("tempo"), options.slowest = its.min("tempo"), options.fastest = its.max("tempo"), options.tempo_step = its.step("tempo");
-        options.tempo_says = its.own_words("tempo");
+        options.tempo_says = its.own_words("tempo"), options.tempo_unit = its.unit("tempo");
         options.on_tempo = [&its](float value) { its.put("tempo", static_cast<double>(value)); };
     }
     const auto made = arx::transport(place, std::move(options));
@@ -676,10 +654,27 @@ Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &toge
         hears_finger(its.drawn->obj(), its);
     }
     its.follow();
+    std::vector<arx::DisabledPart> off;
+    std::string on, called;
+    bool held = false;
+    for (const Part &part : parts) {
+        if (!part.is->enabled) {
+            off.push_back({part.is->part, {}});
+        }
+        if (part.on) {
+            on = part.is->part, called = part.is->label, held = part.held;
+        }
+    }
+    its.drawn->set_disabled_parts(std::move(off));
+    its.drawn->set_marked_part(on, held);       // The dial is the scene's: Theme::without_dial
     const int reach = _metrics.px(8), height = its.drawn->size().h;     // What it draws beyond its box, such as a shadow
     lv_obj_align(its.drawn->obj(), LV_ALIGN_TOP_MID, 0, reach);
     const std::string &name = together.shown_as.component;
-    return {height + 2 * reach, name != "time_picker" && name != "transport" && name != "color_picker"};
+    // `writes` in protocol/arxenal/shown_as.json, from version 14 on
+    const bool writes = name == "mixer_strip" ? on == "level" : name == "transport" ? on == "tempo" : name != "cell" && name != "color_picker" && name != "weekdays";
+    // An envelope says "Sustain 70%" by itself, in its own words. Those of the app may be others, or in another language
+    const bool names = name == "envelope" && std::equal(on.begin(), on.end(), called.begin(), called.end(), [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? b - 'A' + 'a' : b); });
+    return {height + 2 * reach, name != "time_picker" && name != "transport" && name != "color_picker", names, writes};
 }
 
 } // namespace xlinx
