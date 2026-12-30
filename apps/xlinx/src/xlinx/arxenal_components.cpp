@@ -630,7 +630,8 @@ Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &toge
     its.input = _input;
     its.view = view;
     its.parts.clear();
-    std::string made_for = together.shown_as.component + '\n' + together.label;
+    const int side = lv_obj_get_style_width(place, LV_PART_MAIN);
+    std::string made_for = std::to_string(side) + together.shown_as.component + '\n' + together.label;
     for (const auto &[name, look] : together.shown_as.looks) {
         const std::string *said = std::get_if<std::string>(&look);
         made_for += '\n' + name + '=' + (said ? *said : std::get<bool>(look) ? "yes" : "no");
@@ -649,8 +650,7 @@ Components::Whole ArxenalComponents::whole(lv_obj_t *place, const Together &toge
         its.made_for = std::move(made_for);
         its.stage = stage_on(place, theme(false));
         lv_obj_add_flag(place, LV_OBJ_FLAG_EVENT_BUBBLE);
-        const int side = lv_obj_get_style_width(place, LV_PART_MAIN);
-        its.drawn = make(together.shown_as, place, its, {together.label, tone(together.shown_as.looks), side * 3 / 4, side});
+        its.drawn = make(together.shown_as, place, its, {together.label, tone(together.shown_as.looks), _metrics.round ? side * 3 / 4 : side - _metrics.px(16), side});
         hears_finger(its.drawn->obj(), its);
     }
     its.follow();

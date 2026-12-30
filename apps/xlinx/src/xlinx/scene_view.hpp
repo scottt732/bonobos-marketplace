@@ -62,6 +62,11 @@ public:
     void see_through();
 
 private:
+    struct Whole {
+        std::string id;
+        lv_obj_t *box = nullptr, *name = nullptr, *place = nullptr, *part = nullptr;
+        int which = -1;                     // Of the panel's `together`. -1: not on the page now
+    };
     static void on_event(lv_event_t *event);
     void tapped(lv_point_t point);
     void only(lv_obj_t *page);
@@ -71,11 +76,13 @@ private:
     lv_obj_t *place_on(lv_obj_t *page, Components::Room room, const std::string &what);
     void show_panel(const Panel &panel, int shown, double value, const std::string &view);
     int whole_of(const Panel &panel, const PanelEntry &entry) const;
-    lv_obj_t *build_whole(const Panel &panel, int which);
+    // `which`: of the panel's `together`, as in Whole
+    lv_obj_t *build_whole(const Panel &panel, int which, lv_obj_t *page, int width);
+    void drop_wholes(bool all);             // Those that aren't on the page now
     bool has_finger_on_whole() const;
-    bool show_whole(const Panel &panel, int which, int shown, double value, const std::string &view);
+    bool show_whole(const Whole &one, const Panel &panel, int shown, double value, const std::string &view);
     bool is_drawn(const lv_obj_t *obj) const;
-    void show_beside(const Panel &panel, int shown, double value);
+    void show_beside(const Panel &panel, int shown, double value, const std::string &view);
     void show_column(const std::vector<PanelEntry> *entries);
     void lay_out_about();
     void lay_out_about_words(int room);
@@ -119,11 +126,6 @@ private:
         PanelEntry is;
         EntryLook look;
         int whole = -1;                     // The one of the panel's `together` that it is drawn in: then it has no row
-    };
-    struct Whole {
-        std::string id;
-        lv_obj_t *box = nullptr, *name = nullptr, *place = nullptr, *part = nullptr;
-        int which = -1;                     // Of the panel's `together`. -1: not on the page now
     };
     std::vector<Whole> _wholes;
     std::vector<Entry> _entries;

@@ -60,6 +60,11 @@ void RowList::place(int x, int width, int height)
     lv_obj_set_size(_list, width, height);
 }
 
+int RowList::room() const
+{
+    return lv_obj_get_style_width(_list, LV_PART_MAIN) - 2 * (_side / 100);
+}
+
 RowList::Row RowList::build(const PanelEntry &entry)
 {
     const int high = panel_row(_side), pad = _side / 24;
@@ -101,21 +106,42 @@ RowList::Row RowList::build(const PanelEntry &entry)
     return row;
 }
 
-void RowList::show(const std::vector<PanelEntry> &entries, int chosen, bool editing, double value)
+void RowList::show(const std::vector<PanelEntry> &entries, int chosen, bool editing, double value, const std::vector<lv_obj_t *> &instead, bool held)
 {
+    const auto other = [&](size_t i) { return i < instead.size() ? instead[i] : nullptr; };
     bool same = entries.size() == _rows.size();
     for (size_t i = 0; same && i < entries.size(); ++i) {
+        if (other(i) || !_rows[i].is_row) {
+            same = _rows[i].id == entries[i].id && other(i) == _rows[i].box;
+            continue;
+        }
         const bool ranged = lv_obj_get_style_clip_corner(_rows[i].box, LV_PART_MAIN);
         same = _rows[i].id == entries[i].id && ranged == entries[i].range.has_value();
     }
     if (!same) {
-        lv_obj_clean(_list);
+        for (const Row &row : _rows) {
+            if (row.is_row) {
+                lv_obj_delete(row.box);
+            }
+        }
         _rows.clear();
-        for (const PanelEntry &entry : entries) {
-            _rows.push_back(build(entry));
+        for (size_t i = 0; i < entries.size(); ++i) {
+            lv_obj_t *box = other(i);
+            if (!box) {
+                _rows.push_back(build(entries[i]));
+                continue;
+            }
+            if (std::none_of(_rows.begin(), _rows.end(), [&](const Row &row) { return row.box == box; })) {
+                lv_obj_move_to_index(box, -1);
+            }
+            Row row = {};
+            row.box = box, row.id = entries[i].id, row.is_row = false;
+            _rows.push_back(row);
         }
         lv_obj_update_layout(_list);
-        lv_obj_scroll_to_y(_list, 0, LV_ANIM_OFF);
+        if (!held) {
+            lv_obj_scroll_to_y(_list, 0, LV_ANIM_OFF);
+        }
     }
     char sign[4];
     const auto has_sign = [&](const PanelEntry &e) { return !e.icon.empty() && _fonts.icon && _fonts.icon(e.icon.c_str(), sign); };
@@ -123,6 +149,9 @@ void RowList::show(const std::vector<PanelEntry> &entries, int chosen, bool edit
     for (size_t i = 0; i < entries.size(); ++i) {
         const PanelEntry &entry = entries[i];
         Row &row = _rows[i];
+        if (!row.is_row) {
+            continue;
+        }
         const bool is_chosen = static_cast<int>(i) == chosen, edited = is_chosen && editing;
         hide(row.icon, !signs);
         lv_label_set_text(row.icon, has_sign(entry) ? sign : "");
@@ -153,15 +182,40 @@ void RowList::show(const std::vector<PanelEntry> &entries, int chosen, bool edit
         row.opa = !entry.enabled ? LV_OPA_40 : editing && !edited ? LV_OPA_50 : LV_OPA_COVER;
         lv_obj_set_style_opa(row.box, row.opa, 0);
     }
-    if (chosen >= 0 && static_cast<size_t>(chosen) < _rows.size()) {
+    if (!held) {                            // One thing that is all there is stands in the middle, as what it is about does
+        const bool alone = !_rows.empty() && std::all_of(_rows.begin(), _rows.end(), [&](const Row &row) { return !row.is_row && row.box == _rows.front().box; });
+        const int least = 2 * panel_gap(_side);
+        int above = least;
+        if (alone) {
+            lv_obj_update_layout(_list);
+            above = std::max(least, static_cast<int>(lv_obj_get_height(_list) - lv_obj_get_height(_rows.front().box)) / 2);
+        }
+        lv_obj_set_style_pad_top(_list, above, 0);
+    }
+    const bool any = chosen >= 0 && static_cast<size_t>(chosen) < _rows.size();
+    const std::string on = any ? entries[static_cast<size_t>(chosen)].id + (editing ? " " + std::to_string(value) : "") : "";
+    const bool by_finger = same && lv_obj_get_scroll_y(_list) != _at;      // It stays where that has left it, until the dial goes on
+    if (any && !held && (!by_finger || on != _on)) {
         lv_obj_update_layout(_list);
         lv_obj_scroll_to_view(_rows[static_cast<size_t>(chosen)].box, LV_ANIM_OFF);
+        _at = lv_obj_get_scroll_y(_list);
+    } else if (!same && !held) {
+        _at = 0;
     }
+    _on = on;
+}
+
+void RowList::forget(const lv_obj_t *box)
+{
+    _rows.erase(std::remove_if(_rows.begin(), _rows.end(), [&](const Row &row) { return row.box == box; }), _rows.end());
 }
 
 void RowList::has_text(bool all)
 {
     for (const Row &row : _rows) {
+        if (!row.is_row) {
+            continue;
+        }
         lv_obj_set_style_opa(row.box, row.read_first && !all ? lv_opa_t{LV_OPA_40} : row.opa, 0);
     }
 }
@@ -181,7 +235,7 @@ std::optional<std::string> RowList::at(lv_point_t point) const
         lv_area_t area;
         lv_obj_get_coords(row.box, &area);
         if (point.y >= area.y1 && point.y <= area.y2) {
-            return row.id;                  // Also a dim one: the engine says why nothing happens
+            return row.is_row ? row.id : "";        // Also a dim one: the engine says why nothing happens
         }
     }
     return "";

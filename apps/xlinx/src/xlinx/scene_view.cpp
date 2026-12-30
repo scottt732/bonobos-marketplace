@@ -448,6 +448,9 @@ void SceneView::only(lv_obj_t *page)
     if (page != _value_page && !(_wide && page == _panel_page)) {
         picture("");
     }
+    if (_column && page != _panel_page) {
+        drop_wholes(true);
+    }
     if (_column && page == _message_page) {
         _column->show({});
     }
@@ -525,7 +528,7 @@ void SceneView::show(const Scene &scene)
         }
         _is_cut_by_engine = scene.panel->cut;
         if (_wide) {
-            show_beside(*scene.panel, scene.shown, scene.shown_value);
+            show_beside(*scene.panel, scene.shown, scene.shown_value, scene.view);
         } else {
             show_panel(*scene.panel, scene.shown, scene.shown_value, scene.view);
         }
@@ -608,7 +611,8 @@ bool SceneView::code(const char *address)
 // `there`: there is something to draw
 Components::Room SceneView::room_for(const std::optional<ShownAs> &shown_as, bool there)
 {
-    return shown_as && there && _components && !_wide ? _components->room_for(*shown_as) : Components::Room::None;
+    const bool fits = !_wide || _scene_width >= _side;       // It gets a square, and entries may stand beside it
+    return shown_as && there && _components && fits ? _components->room_for(*shown_as) : Components::Room::None;
 }
 
 // An empty place for something else than was there, or none
@@ -759,7 +763,7 @@ void SceneView::build_entries(const Panel &panel)
             e.is = panel.entries[at];
             e.look = looks[at++];
             e.whole = whole_of(panel, e.is);
-            e.line = e.row = build_whole(panel, e.whole);
+            e.line = e.row = build_whole(panel, e.whole, _panel_page, _side);
             _entries.push_back(e);
             continue;
         }
@@ -818,18 +822,27 @@ void SceneView::build_entries(const Panel &panel)
             _entries.push_back(e);
         }
     }
+    drop_wholes(false);
+}
+
+void SceneView::drop_wholes(bool all)
+{
+    const auto goes = [&](const Whole &one) { return all || one.which < 0; };
     for (const Whole &one : _wholes) {
-        if (one.which < 0) {
+        if (goes(one)) {
+            if (_column) {
+                _column->forget(one.box);
+            }
             lv_obj_delete(one.box);
         }
     }
-    _wholes.erase(std::remove_if(_wholes.begin(), _wholes.end(), [](const Whole &one) { return one.which < 0; }), _wholes.end());
+    _wholes.erase(std::remove_if(_wholes.begin(), _wholes.end(), goes), _wholes.end());
 }
 
 // Which of the panel's `together` this entry is drawn in, or -1: it is a row
 int SceneView::whole_of(const Panel &panel, const PanelEntry &entry) const
 {
-    if (entry.together.empty() || !_components || _wide || _has_to_be_read) {
+    if (entry.together.empty() || !_components || _has_to_be_read) {
         return -1;
     }
     const auto at = std::find_if(panel.together.begin(), panel.together.end(), [&](const Together &one) { return one.id == entry.together; });
@@ -837,7 +850,7 @@ int SceneView::whole_of(const Panel &panel, const PanelEntry &entry) const
 }
 
 // It stands where the first of its parts is
-lv_obj_t *SceneView::build_whole(const Panel &panel, int which)
+lv_obj_t *SceneView::build_whole(const Panel &panel, int which, lv_obj_t *page, int width)
 {
     const auto at = std::find_if(_wholes.begin(), _wholes.end(), [&](const Whole &one) { return one.which == which; });
     if (at != _wholes.end()) {
@@ -847,14 +860,16 @@ lv_obj_t *SceneView::build_whole(const Panel &panel, int which)
     const auto before = std::find_if(_wholes.begin(), _wholes.end(), [&](const Whole &one) { return one.which < 0 && one.id == id; });
     if (before != _wholes.end()) {
         before->which = which;
-        lv_obj_move_to_index(before->box, -1);          // After what has been built by now
+        if (page == _panel_page) {
+            lv_obj_move_to_index(before->box, -1);      // After what has been built by now. A RowList does that itself
+        }
         return before->box;
     }
     Whole one;
     one.id = id;
     one.which = which;
-    one.box = plain(_panel_page);
-    lv_obj_set_size(one.box, _side, LV_SIZE_CONTENT);
+    one.box = plain(page);
+    lv_obj_set_size(one.box, width, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(one.box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(one.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(one.box, panel_gap(_side), 0);
@@ -882,26 +897,25 @@ bool SceneView::has_finger_on_whole() const
 }
 
 // Below it stands which part the dial is on, and how that is if it isn't written there. True if it is as high as it wasn't
-bool SceneView::show_whole(const Panel &panel, int which, int shown, double value, const std::string &view)
+bool SceneView::show_whole(const Whole &one, const Panel &panel, int shown, double value, const std::string &view)
 {
-    const Whole &one = _wholes[static_cast<size_t>(which)];
     const Together &together = panel.together[static_cast<size_t>(one.which)];
     std::vector<Components::Part> parts;
     std::string on, says;
     bool any = false, edited = false;
-    for (size_t i = 0; i < _entries.size(); ++i) {
-        const Entry &e = _entries[i];
-        if (e.whole != one.which) {
+    for (size_t i = 0; i < panel.entries.size(); ++i) {
+        const PanelEntry &is = panel.entries[i];
+        if (whole_of(panel, is) != one.which) {
             continue;
         }
         const bool is_shown = static_cast<int>(i) == shown, changes = is_shown && panel.editing;
-        const double now = !e.is.range ? 0 : changes ? value : e.is.range->shown();
-        parts.push_back({&e.is, now, is_shown, changes});
-        any = any || e.is.enabled;
+        const double now = !is.range ? 0 : changes ? value : is.range->shown();
+        parts.push_back({&is, now, is_shown, changes});
+        any = any || is.enabled;
         edited = edited || changes;
         if (is_shown) {
-            on = e.is.label;
-            says = e.is.range ? reading(*e.is.range, now) : e.is.says;
+            on = is.label;
+            says = is.range ? reading(*is.range, now) : is.says;
         }
     }
     const Components::Whole drawn = _components->whole(one.place, together, parts, view);
@@ -1048,8 +1062,8 @@ void SceneView::show_panel(const Panel &panel, int shown, double value, const st
             other_height = lay_out_row(e) || other_height;
         }
     }
-    for (size_t i = 0; i < _wholes.size(); ++i) {
-        other_height = show_whole(panel, static_cast<int>(i), shown, value, view) || other_height;
+    for (const Whole &one : _wholes) {
+        other_height = show_whole(one, panel, shown, value, view) || other_height;
     }
     const std::string about = panel.title + "\n" + panel.text;
     if (about != _panel_about) {
@@ -1085,7 +1099,7 @@ void SceneView::show_panel(const Panel &panel, int shown, double value, const st
 }
 
 // On a wide screen: what it is about on the left, and all that can be done as rows on the right
-void SceneView::show_beside(const Panel &panel, int shown, double value)
+void SceneView::show_beside(const Panel &panel, int shown, double value, const std::string &view)
 {
     const bool any = !panel.entries.empty();
     const bool nothing = panel.title.empty() && panel.text.empty() && panel.image.empty();
@@ -1093,7 +1107,24 @@ void SceneView::show_beside(const Panel &panel, int shown, double value)
     lv_obj_set_size(_about, left, _side);
     set_hidden(_about, nothing);
     _column->place(left, _width - left - margin, _side);
-    _column->show(panel.entries, shown, panel.editing, value);
+    for (Whole &one : _wholes) {            // As in build_entries
+        one.which = -1;
+    }
+    std::vector<lv_obj_t *> boxes;
+    const int room = _column->room();
+    for (const PanelEntry &entry : panel.entries) {
+        const int which = whole_of(panel, entry);
+        boxes.push_back(which < 0 ? nullptr : build_whole(panel, which, _column->root(), room));
+    }
+    for (const Whole &one : _wholes) {
+        if (one.which >= 0) {
+            lv_obj_set_width(one.box, room);
+            lv_obj_set_width(one.place, std::min(room, _side));
+            show_whole(one, panel, shown, value, view);
+        }
+    }
+    drop_wholes(false);                     // First: where the list is scrolled to depends on what is in it
+    _column->show(panel.entries, shown, panel.editing, value, boxes, has_finger_on_whole());
     lv_obj_set_style_text_opa(_about, panel.editing ? LV_OPA_50 : LV_OPA_COVER, 0);
     picture(panel.image);
     const std::string about = panel.image + "\n" + panel.title + "\n" + panel.text + (any ? "" : "\n");
