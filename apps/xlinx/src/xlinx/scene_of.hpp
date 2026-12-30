@@ -19,6 +19,7 @@ inline Scene scene_of(const DeviceState &state, int shown, double value)
     scene.unreadable = state.unreadable;
     scene.shown = shown;
     scene.shown_value = value;
+    scene.view = state.view;
     return scene;
 }
 

@@ -61,11 +61,11 @@ void main_turned(int steps)
 }
 
 // A finger on what Arxenal draws
-void main_put(int steps)
+void main_dragged(const char *range, double share, const char *view)
 {
     wake_code();
     if (s_do.may_turn()) {
-        bos_xlinx_put(steps);
+        bos_xlinx_drag(range, share, view);
     }
 }
 
@@ -371,13 +371,13 @@ void on_start()
 {
     bos_two_fingers(bos_self, two_fingers);
     bos_stay(bos_self, true);               // Keep watching for a scene while closed
-    bos_xlinx_draws(bos_self, xlinx::ArxenalComponents::draws("screen").c_str());
+    bos_xlinx_draws(bos_self, xlinx::ArxenalComponents::draws("screen", "screen_touch").c_str());
 }
 
 void on_open(lv_obj_t *screen)
 {
     s_front = true;
-    const xlinx::Input input = {main_turned, main_touched, main_put};
+    const xlinx::Input input = {main_turned, main_touched, main_dragged};
     s_components = std::make_unique<xlinx::ArxenalComponents>(arx::graphite(), arx::Metrics::of(BOS_SCREEN, BOS_SCREEN, true),
                                                               arx::Fonts(bos_font(20), bos_font(26), bos_font(34), bos_font(44)), input);
     s_view = new xlinx::SceneView(screen, pictures(), fonts(), input, BOS_SCREEN);

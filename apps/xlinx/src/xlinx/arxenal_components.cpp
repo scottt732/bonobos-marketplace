@@ -72,11 +72,9 @@ struct ArxenalComponents::Way {
     arx::Ref<arx::Ranged> drawn;
     std::string made_for;               // All that it can't be told later
     std::string text;                   // What is written for `shown`
+    std::string range, view;            // Whose value it is, and the scene that it is drawn in
+    std::string held;                   // `view` as it was when the finger that is on it came down
     double shown = 0, step = 1;
-    // While a finger is on it: where the value was when that came down, and how many steps have been asked for since. What the
-    // app says meanwhile is about some of these
-    double from = 0;
-    int sent = 0;
 };
 
 struct ArxenalComponents::Hand {
@@ -92,10 +90,10 @@ ArxenalComponents::ArxenalComponents(arx::Skin skin, arx::Metrics metrics, arx::
 
 ArxenalComponents::~ArxenalComponents() = default;
 
-std::string ArxenalComponents::draws(const char *screen)
+std::string ArxenalComponents::draws(const char *screen, const char *touch)
 {
     return std::string(R"({"surfaces":{")") + screen + R"(":{"arxenal":12,"components":{"card_hand":{"items":)" + std::to_string(CARDS) +
-           R"(},"fader":{},"dial":{}}}}})";
+           R"(},"fader":{},"dial":{}}}},"components":{")" + touch + R"(":{"input":{"gestures":{"drag":"adjust"}}}}})";
 }
 
 Components::Room ArxenalComponents::room_for(const ShownAs &shown_as) const
@@ -121,13 +119,15 @@ static arx::Ref<arx::Stage> stage_on(lv_obj_t *place, const arx::Theme &theme)
     return stage;
 }
 
-void ArxenalComponents::value(lv_obj_t *place, const Value &value, double shown, const std::string &text)
+void ArxenalComponents::value(lv_obj_t *place, const Value &value, double shown, const std::string &text, const std::string &view)
 {
     Way &way = *_way;
+    way.range = value.affordance;
+    way.view = view;
     way.text = text;
     way.shown = shown;
     way.step = value.step;
-    std::string made_for = value.title + '\n' + value.unit + '\n' + std::to_string(value.min) + ' ' + std::to_string(value.max) + ' ' + std::to_string(value.step);
+    std::string made_for = value.affordance + '\n' + value.title + '\n' + value.unit + '\n' + std::to_string(value.min) + ' ' + std::to_string(value.max) + ' ' + std::to_string(value.step);
     for (const double mark : value.marks) {
         made_for += ' ' + std::to_string(mark);
     }
@@ -144,12 +144,9 @@ void ArxenalComponents::value(lv_obj_t *place, const Value &value, double shown,
         for (const double mark : value.marks) {
             marks.push_back({static_cast<float>(mark)});
         }
-        const auto change = [this](float to) {
-            Way &its = *_way;
-            const int steps = static_cast<int>(std::lround((static_cast<double>(to) - its.from) / its.step)) - its.sent;
-            its.sent += steps;
-            if (steps && _input.put) {
-                _input.put(steps);
+        const auto change = [this, low = value.min, high = value.max](float to) {
+            if (_input.drag && high > low) {
+                _input.drag(_way->range.c_str(), (static_cast<double>(to) - low) / (high - low), _way->held.c_str());
             }
         };
         const float now = static_cast<float>(shown), min = static_cast<float>(value.min), max = static_cast<float>(value.max), step = static_cast<float>(value.step);
@@ -186,8 +183,7 @@ void ArxenalComponents::value(lv_obj_t *place, const Value &value, double shown,
         lv_obj_center(way.drawn->obj());
         lv_obj_add_event_cb(way.drawn->obj(), [](lv_event_t *event) {
             Way &its = *static_cast<Way *>(lv_event_get_user_data(event));
-            its.from = its.shown;
-            its.sent = 0;
+            its.held = its.view;
         }, static_cast<lv_event_code_t>(LV_EVENT_PRESSED | LV_EVENT_PREPROCESS), &way);
     }
     if (value.unknown) {

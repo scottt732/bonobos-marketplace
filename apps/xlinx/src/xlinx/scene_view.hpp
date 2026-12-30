@@ -25,6 +25,7 @@ struct Scene {
     bool unreadable = false;                // Something came that can't be shown: DeviceState::unreadable
     int shown = -1;
     double shown_value = 0;                 // Of the value scene, or of the entry that is being changed
+    std::string view = {};                  // DeviceState::view
 };
 
 // Draws any scene on a round screen, and turns touches on it into input. Call everything on the LVGL task.
@@ -75,7 +76,7 @@ private:
     void lay_out_about_words(int room);
     Disc bell_at() const;
     void lay_out_words(const Value &value);
-    void show_value(const Value &value, double shown);
+    void show_value(const Value &value, double shown, const std::string &view);
     void show_marks(const Value &value);
     void show_notice(const std::optional<Notice> &notice);
     void show_waiting(const std::optional<Waiting> &waiting);

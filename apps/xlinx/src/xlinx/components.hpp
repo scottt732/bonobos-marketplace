@@ -11,8 +11,9 @@ namespace xlinx {
 struct Input {
     void (*turn)(int steps);
     void (*gesture)(const char *name, const char *target);  // target may be ""
-    // A finger put the value of the scene so many steps further: LinkState::put. Only `Components` need it
-    void (*put)(int steps) = nullptr;
+    // A finger is on a range, at a share of its way from 0 to 1: LinkState::drag. Said with each move, and with the `view` that was drawn
+    // when the finger came down. Only `Components` need it
+    void (*drag)(const char *range, double share, const char *view) = nullptr;
 };
 
 // Draws a scene as its app would like it: Value::shown_as and Rows::shown_as. SceneView does everything else of the scene, and
@@ -29,8 +30,8 @@ public:
     virtual ~Components() = default;
     virtual Room room_for(const ShownAs &shown_as) const = 0;
     // Brings what is in `place` up to date, or makes it if it is empty. Where nothing of it can be touched the finger is the
-    // scene's: a tap there is a tap on it. `text` is what to write for the value.
-    virtual void value(lv_obj_t *place, const Value &value, double shown, const std::string &text) = 0;
+    // scene's: a tap there is a tap on it. `text` is what to write for the value, and `view` the scene's, for Input::drag.
+    virtual void value(lv_obj_t *place, const Value &value, double shown, const std::string &text, const std::string &view) = 0;
     virtual void rows(lv_obj_t *place, const Rows &rows, int shown) = 0;
 };
 

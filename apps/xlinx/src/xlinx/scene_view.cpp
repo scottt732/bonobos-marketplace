@@ -525,7 +525,7 @@ void SceneView::show(const Scene &scene)
     } else if (scene.value) {
         only(_value_page);
         show_column(&scene.value->entries);
-        show_value(*scene.value, scene.shown_value);
+        show_value(*scene.value, scene.shown_value, scene.view);
     } else if (scene.unreadable) {
         message("Can't show this", "It came damaged or too long");
     }
@@ -1038,7 +1038,7 @@ void SceneView::lay_out_words(const Value &value)
     lv_obj_align(_value_title, LV_ALIGN_BOTTOM_MID, 0, -(_side / 2 + _side / 11 + line_height(_value_caption) / 2 + _side / 90));
 }
 
-void SceneView::show_value(const Value &value, double shown)
+void SceneView::show_value(const Value &value, double shown, const std::string &view)
 {
     picture(value.image);
     const Components::Room room = room_for(value.shown_as, true);
@@ -1068,7 +1068,7 @@ void SceneView::show_value(const Value &value, double shown)
             set_hidden(dot, true);
         }
         _mark_places.clear();
-        _components->value(place, value, shown, text);
+        _components->value(place, value, shown, text, view);
         return;
     }
     lv_arc_set_value(_arc, permille(value, shown));

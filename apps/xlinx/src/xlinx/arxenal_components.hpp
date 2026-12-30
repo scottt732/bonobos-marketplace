@@ -14,8 +14,8 @@ namespace xlinx {
 // shows: the engine's word, and what this device is ahead of it. Arxenal keeps what a finger holds until that is up.
 class ArxenalComponents final : public Components {
 public:
-    // What to tell the engine, for a screen with this id: see LinkState::draws
-    static std::string draws(const char *screen);
+    // What to tell the engine: see LinkState::draws. The ids that the board gives its screen, and the touches on it
+    static std::string draws(const char *screen, const char *touch);
     // `metrics` are those of the screen
     ArxenalComponents(arx::Skin skin, arx::Metrics metrics, arx::Fonts fonts, Input input);
     ~ArxenalComponents() override;
@@ -23,7 +23,7 @@ public:
     ArxenalComponents &operator=(const ArxenalComponents &) = delete;
 
     Room room_for(const ShownAs &shown_as) const override;
-    void value(lv_obj_t *place, const Value &value, double shown, const std::string &text) override;
+    void value(lv_obj_t *place, const Value &value, double shown, const std::string &text, const std::string &view) override;
     void rows(lv_obj_t *place, const Rows &rows, int shown) override;
 
 private:
