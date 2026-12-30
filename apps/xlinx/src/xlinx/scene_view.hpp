@@ -71,7 +71,8 @@ private:
     lv_obj_t *place_on(lv_obj_t *page, Components::Room room, const std::string &what);
     void show_panel(const Panel &panel, int shown, double value, const std::string &view);
     int whole_of(const Panel &panel, const PanelEntry &entry) const;
-    lv_obj_t *build_whole(int which);
+    lv_obj_t *build_whole(const Panel &panel, int which);
+    bool has_finger_on_whole() const;
     bool show_whole(const Panel &panel, int which, int shown, double value, const std::string &view);
     bool is_drawn(const lv_obj_t *obj) const;
     void show_beside(const Panel &panel, int shown, double value);
@@ -120,8 +121,9 @@ private:
         int whole = -1;                     // The one of the panel's `together` that it is drawn in: then it has no row
     };
     struct Whole {
-        lv_obj_t *box, *name, *place, *part;
-        int which;
+        std::string id;
+        lv_obj_t *box = nullptr, *name = nullptr, *place = nullptr, *part = nullptr;
+        int which = -1;                     // Of the panel's `together`. -1: not on the page now
     };
     std::vector<Whole> _wholes;
     std::vector<Entry> _entries;
@@ -134,6 +136,8 @@ private:
     bool _has_to_be_read = false;           // An entry is `read_first`: then nothing of the text is cut if it can be helped
     bool _is_cut = false;                   // On a wide screen, where the text doesn't scroll
     int _panel_shown = -1;                  // The entry that was highlighted last
+    std::string _panel_on;                  // Its id, and its value while it is being changed
+    int _panel_at = 0;                      // Where the page was scrolled to for it. Elsewhere: by a finger
     bool _panel_scrolled = false;           // Someone has seen the entries that follow
     bool _panel_whole = false;              // So its text may take their place
 

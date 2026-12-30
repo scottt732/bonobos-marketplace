@@ -723,13 +723,15 @@ void SceneView::build_entries(const Panel &panel)
 {
     std::vector<lv_obj_t *> gone;           // Each once. The parts of a whole needn't follow one another
     for (const Entry &e : _entries) {
-        if (std::find(gone.begin(), gone.end(), e.line) == gone.end()) {
+        if (e.whole < 0 && std::find(gone.begin(), gone.end(), e.line) == gone.end()) {
             gone.push_back(e.line);
             lv_obj_delete(e.line);
         }
     }
     _entries.clear();
-    _wholes.clear();
+    for (Whole &one : _wholes) {            // They stay while they are there: a finger may be on one, and what it does brings a row more
+        one.which = -1;
+    }
     std::vector<EntryLook> looks;
     for (const PanelEntry &is : panel.entries) {
         looks.push_back(look_of(is));
@@ -757,7 +759,7 @@ void SceneView::build_entries(const Panel &panel)
             e.is = panel.entries[at];
             e.look = looks[at++];
             e.whole = whole_of(panel, e.is);
-            e.line = e.row = build_whole(e.whole);
+            e.line = e.row = build_whole(panel, e.whole);
             _entries.push_back(e);
             continue;
         }
@@ -816,6 +818,12 @@ void SceneView::build_entries(const Panel &panel)
             _entries.push_back(e);
         }
     }
+    for (const Whole &one : _wholes) {
+        if (one.which < 0) {
+            lv_obj_delete(one.box);
+        }
+    }
+    _wholes.erase(std::remove_if(_wholes.begin(), _wholes.end(), [](const Whole &one) { return one.which < 0; }), _wholes.end());
 }
 
 // Which of the panel's `together` this entry is drawn in, or -1: it is a row
@@ -829,13 +837,21 @@ int SceneView::whole_of(const Panel &panel, const PanelEntry &entry) const
 }
 
 // It stands where the first of its parts is
-lv_obj_t *SceneView::build_whole(int which)
+lv_obj_t *SceneView::build_whole(const Panel &panel, int which)
 {
     const auto at = std::find_if(_wholes.begin(), _wholes.end(), [&](const Whole &one) { return one.which == which; });
     if (at != _wholes.end()) {
         return at->box;
     }
-    Whole one = {};
+    const std::string &id = panel.together[static_cast<size_t>(which)].id;
+    const auto before = std::find_if(_wholes.begin(), _wholes.end(), [&](const Whole &one) { return one.which < 0 && one.id == id; });
+    if (before != _wholes.end()) {
+        before->which = which;
+        lv_obj_move_to_index(before->box, -1);          // After what has been built by now
+        return before->box;
+    }
+    Whole one;
+    one.id = id;
     one.which = which;
     one.box = plain(_panel_page);
     lv_obj_set_size(one.box, _side, LV_SIZE_CONTENT);
@@ -851,6 +867,18 @@ lv_obj_t *SceneView::build_whole(int which)
     cut(one.part, 1);
     _wholes.push_back(one);
     return one.box;
+}
+
+bool SceneView::has_finger_on_whole() const
+{
+    bool pressed = false;
+    for (const Whole &one : _wholes) {
+        lv_obj_tree_walk(one.place, [](lv_obj_t *obj, void *to) {
+            *static_cast<bool *>(to) |= lv_obj_has_state(obj, LV_STATE_PRESSED);
+            return LV_OBJ_TREE_WALK_NEXT;
+        }, &pressed);
+    }
+    return pressed;
 }
 
 // Below it stands which part the dial is on, and how that is. True if it is as high as it wasn't
@@ -1032,9 +1060,13 @@ void SceneView::show_panel(const Panel &panel, int shown, double value, const st
         lv_obj_scroll_to_y(_panel_page, 0, LV_ANIM_OFF);
     }
     // What has to be read first begins with that, and stays where a finger has scrolled it. The dial goes on to the entries
-    const bool goes_there = !_has_to_be_read || (!begins && shown != _panel_shown);
+    const bool there = shown >= 0 && static_cast<size_t>(shown) < _entries.size();
+    const std::string on = there ? panel.entries[static_cast<size_t>(shown)].id + (panel.editing ? " " + std::to_string(value) : "") : "";
+    const bool by_finger = lv_obj_get_scroll_y(_panel_page) != _panel_at && !_wholes.empty();
+    const bool goes_there = _has_to_be_read ? !begins && shown != _panel_shown : begins || ((!by_finger || on != _panel_on) && !has_finger_on_whole());
     _panel_shown = shown;
-    if (goes_there && shown >= 0 && static_cast<size_t>(shown) < _entries.size()) {
+    _panel_on = on;
+    if (goes_there && there) {
         lv_obj_update_layout(_panel_page);
         const Entry &e = _entries[static_cast<size_t>(shown)];
         if (e.whole < 0) {
@@ -1042,6 +1074,9 @@ void SceneView::show_panel(const Panel &panel, int shown, double value, const st
         } else {                            // It needs the wide part of the glass
             lv_obj_scroll_to_y(_panel_page, lv_obj_get_y(e.line) + lv_obj_get_style_pad_top(_panel_page, LV_PART_MAIN) + lv_obj_get_height(e.line) / 2 - _side / 2, LV_ANIM_OFF);
         }
+        _panel_at = lv_obj_get_scroll_y(_panel_page);
+    } else if (begins) {
+        _panel_at = 0;
     }
 }
 
