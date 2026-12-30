@@ -1,8 +1,12 @@
 #include <cstring>
+#include <memory>
 #include <optional>
+#include <string>
 #include "bonobos.h"
 #include "menu_flow.hpp"
 #include "menu_page.hpp"
+#include "xlinx/arxenal_components.hpp"
+#include "xlinx/scene_of.hpp"
 #include "xlinx/scene_view.hpp"
 
 namespace {
@@ -56,6 +60,15 @@ void main_turned(int steps)
     }
 }
 
+// A finger on what Arxenal draws
+void main_put(int steps)
+{
+    wake_code();
+    if (s_do.may_turn()) {
+        bos_xlinx_put(steps);
+    }
+}
+
 #if !LV_USE_QRCODE
 #error "This SDK can't draw QR codes, and the view would leave them out without a word. Name a later one in store.json"
 #endif
@@ -66,6 +79,7 @@ constexpr const char *START = "https://xlinx.net/start", *START_DEVICE = "https:
 
 constexpr uint32_t CUT_OFF_MS = 5000;
 
+std::unique_ptr<xlinx::ArxenalComponents> s_components;    // While s_view is there
 xlinx::SceneView *s_view = nullptr;
 std::optional<xlinx::Scene> s_drawn;        // What the main screen shows
 uint32_t s_version = 0;
@@ -130,17 +144,6 @@ bool drawable()
     return bos_xlinx_list(&list) || bos_xlinx_value(&value) || bos_xlinx_panel(&panel);
 }
 
-template<typename List> void read_numbers(const bos_xlinx_scene_info_t &info, const bos_xlinx_list_t &list, List &out)
-{
-    out.affordance = list.affordance;
-    out.loading = list.loading;
-    out.selected_index = info.selected_index;
-    out.window_start = info.window_start;
-    out.total = info.total;
-    out.more = info.more;
-    out.app_away = info.app_away;
-}
-
 std::optional<xlinx::Notice> read_notice()
 {
     bos_xlinx_notice_t notice;
@@ -161,84 +164,33 @@ std::optional<xlinx::Waiting> read_waiting()
     return xlinx::Waiting{waiting.count, waiting.urgent, waiting.opens};
 }
 
-xlinx::Scene read_scene()
+// What the engine sent, with all that the C functions leave out. It stays the same through every turn of the dial, so it is only read
+// again when it is another
+const xlinx::DeviceState &read_state()
 {
-    static bos_xlinx_panel_t panel;
-    bos_xlinx_scene_info_t info;
-    bos_xlinx_scene_info(&info);
-    xlinx::Scene out;
-    out.shown = info.selected_index;
-    out.notice = read_notice();
-    bos_xlinx_list_t list;
-    bos_xlinx_value_t value;
-    bos_xlinx_item_t item;
-    if (bos_xlinx_list(&list) && std::strcmp(info.type, "gallery") == 0) {
-        read_numbers(info, list, out.gallery.emplace());
-        for (int i = 0; i < info.count && bos_xlinx_item(i, &item); ++i) {
-            xlinx::GalleryItem &added = out.gallery->items.emplace_back();
-            added.id = item.id;
-            added.label = item.label;
-            added.image = item.image;
-            bos_xlinx_item_mark_t mark;
-            if (bos_xlinx_item_mark(i, &mark)) {
-                added.state = mark.state;
-                if (mark.has_state) {
-                    added.on = mark.on;
-                }
-            }
-        }
-    } else if (bos_xlinx_list(&list)) {
-        read_numbers(info, list, out.rows.emplace());
-        out.rows->prompt = list.prompt;
-        for (int i = 0; i < info.count && bos_xlinx_item(i, &item); ++i) {
-            out.rows->items.push_back({item.id, item.label});
-        }
-    } else if (bos_xlinx_panel(&panel)) {
-        xlinx::Panel &to = out.panel.emplace();
-        to.title = panel.title;
-        to.text = panel.text;
-        to.image = panel.image;
-        to.selected_index = out.shown = panel.selected_index;
-        to.app_away = panel.app_away;
-        bos_xlinx_entry_t entry;
-        for (int i = 0; i < panel.count && bos_xlinx_entry(i, &entry); ++i) {
-            xlinx::PanelEntry &added = to.entries.emplace_back();
-            added.id = entry.id;
-            added.label = entry.label;
-            added.enabled = entry.enabled;
-            if (entry.has_state) {
-                added.on = entry.on;
-            }
-            char icon[49];
-            if (bos_xlinx_entry_icon(i, icon, &added.icon_alone)) {
-                added.icon = icon;
-            }
-            bos_xlinx_entry_more_t more;
-            if (bos_xlinx_entry_more(i, &more)) {
-                added.reads = more.reads;
-                added.assumed = more.assumed;
-                added.read_first = more.read_first;
-            }
-        }
-    } else if (bos_xlinx_value(&value)) {
-        xlinx::Value &to = out.value.emplace();
-        to.title = value.title;
-        to.image = value.image;
-        to.unit = value.unit;
-        to.min = value.min;
-        to.max = value.max;
-        to.step = value.step;
-        to.value = out.shown_value = value.value;
-        to.app_away = value.app_away;
-        to.assumed = bos_xlinx_value_assumed();
-        bos_xlinx_value_more_t more;
-        if (bos_xlinx_value_more(&more)) {
-            to.caption = more.caption;
-            if (more.has_tap) {
-                to.tap = xlinx::Tap{more.tap_label, more.tap_icon, more.tap_has_state ? std::optional(more.tap_on) : std::nullopt, more.tap_enabled};
-            }
+    static auto &state = *new xlinx::DeviceState;       // Large for the stack
+    static auto &text = *new std::string;
+    size_t length = 0;
+    const char *said = bos_xlinx_state(&length);
+    if (text.size() != length || std::memcmp(text.data(), said ? said : "", length) != 0) {
+        text.assign(said ? said : "", length);
+        state = {};
+        if (length) {
+            xlinx::parse_device_state(text.data(), length, state);
         }
     }
+    return state;
+}
+
+xlinx::Scene read_scene()
+{
+    bos_xlinx_ahead_t ahead;
+    bos_xlinx_ahead(&ahead);
+    xlinx::Scene out = xlinx::scene_of(read_state(), ahead.selected_index, ahead.value);
+    if (out.panel) {
+        out.panel->editing = ahead.editing;
+    }
+    out.notice = read_notice();             // Not one that was seen already
     return out;
 }
 
@@ -419,12 +371,17 @@ void on_start()
 {
     bos_two_fingers(bos_self, two_fingers);
     bos_stay(bos_self, true);               // Keep watching for a scene while closed
+    bos_xlinx_draws(bos_self, xlinx::ArxenalComponents::draws("screen").c_str());
 }
 
 void on_open(lv_obj_t *screen)
 {
     s_front = true;
-    s_view = new xlinx::SceneView(screen, pictures(), fonts(), {main_turned, main_touched}, BOS_SCREEN);
+    const xlinx::Input input = {main_turned, main_touched, main_put};
+    s_components = std::make_unique<xlinx::ArxenalComponents>(arx::graphite(), arx::Metrics::of(BOS_SCREEN, BOS_SCREEN, true),
+                                                              arx::Fonts(bos_font(20), bos_font(26), bos_font(34), bos_font(44)), input);
+    s_view = new xlinx::SceneView(screen, pictures(), fonts(), input, BOS_SCREEN);
+    s_view->draw_with(s_components.get());
     s_redraw = true;
     s_says_stuck = false;
 }
@@ -445,6 +402,7 @@ void on_close()
     s_code_title = nullptr;
     delete s_view;                          // Frees its pictures before the screen goes
     s_view = nullptr;
+    s_components.reset();
 }
 
 void on_pause()

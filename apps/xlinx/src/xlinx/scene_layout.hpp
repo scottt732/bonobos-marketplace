@@ -49,6 +49,10 @@ int panel_button(int side, int in_line);
 // How many lines of text there is room for, or 0. `whole`: as many as can be seen, whatever that does to the entries.
 int panel_lines(int side, int title_height, int line_height, int entries, bool whole);
 
+// Where a component is drawn between the words of its scene
+int components_top(int side);
+int components_height(int side);
+
 // "1:05 / 10:00" for seconds, "50 %", or just the number
 std::string reading(const Value &value, double shown);
 std::string reading(const Range &range, double shown);

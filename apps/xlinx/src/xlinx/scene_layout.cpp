@@ -49,6 +49,9 @@ std::optional<int> row_at(int y, int side)
     return from_middle < 0 ? -offset : offset;
 }
 
+int components_top(int side) { return side * 27 / 100; }
+int components_height(int side) { return side * 48 / 100; }
+
 int panel_top(int side)
 {
     return side / 8;

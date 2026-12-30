@@ -6,18 +6,13 @@
 #include <string>
 #include <vector>
 #include "lvgl.h"
+#include "xlinx/components.hpp"
 #include "xlinx/gallery_view.hpp"
 #include "xlinx/look.hpp"
 #include "xlinx/row_list.hpp"
 #include "xlinx/scene_layout.hpp"
 
 namespace xlinx {
-
-// What a person did, for the engine
-struct Input {
-    void (*turn)(int steps);
-    void (*gesture)(const char *name, const char *target);  // target may be ""
-};
 
 // A whole scene: one of these, what is selected, and perhaps something to say
 struct Scene {
@@ -41,6 +36,9 @@ public:
     ~SceneView();
     SceneView(const SceneView &) = delete;
     SceneView &operator=(const SceneView &) = delete;
+
+    // Who draws what an app would like to be drawn as a component. It has to live as long as this.
+    void draw_with(Components *components) { _components = components; }
 
     void show(const Scene &scene);
     // For when there is no scene. show() itself says so if one can't be shown.
@@ -68,6 +66,8 @@ private:
     void only(lv_obj_t *page);
     bool code(const char *address);
     void show_rows(const Rows &rows, int shown);
+    Components::Room room_for(const std::optional<ShownAs> &shown_as, bool there);
+    lv_obj_t *place_on(lv_obj_t *page, Components::Room room, const std::string &what);
     void show_panel(const Panel &panel, int shown, double value);
     void show_beside(const Panel &panel, int shown, double value);
     void show_column(const std::vector<PanelEntry> *entries);
@@ -134,6 +134,11 @@ private:
     lv_obj_t *_backdrop, *_arc, *_value_title, *_reading;
     std::vector<lv_obj_t *> _mark_dots;     // As many as a value has had at most
     std::vector<int> _mark_places;          // Where those that are shown are, of 1000
+    Components *_components = nullptr;
+    lv_obj_t *_place = nullptr;             // Where they draw, while they do
+    std::string _placed;                    // What for
+    Components::Room _value_room = Components::Room::None;      // How the words around it were laid out
+
     std::string _backdrop_address;
     std::unique_ptr<Wanted> _backdrop_picture;
     bool _backdrop_shown = false;

@@ -256,6 +256,14 @@ SceneView::~SceneView()
 
 // --- touches -----------------------------------------------------------------------------------------
 
+// Whether `obj` is somewhere on `place`
+static bool inside(const lv_obj_t *obj, const lv_obj_t *place)
+{
+    for (; obj && obj != place; obj = lv_obj_get_parent(obj)) {
+    }
+    return obj;
+}
+
 void SceneView::on_event(lv_event_t *event)
 {
     auto *self = static_cast<SceneView *>(lv_event_get_user_data(event));
@@ -272,6 +280,12 @@ void SceneView::on_event(lv_event_t *event)
         self->_input.gesture("long_press", "");
         lv_indev_wait_release(indev);       // Moving on afterwards is not also a swipe
     } else if (code == LV_EVENT_GESTURE) {
+        if (lv_obj_t *on = self->_place ? lv_indev_get_active_obj() : nullptr; on && inside(on, self->_place)) {
+            if (!lv_obj_has_flag(on, LV_OBJ_FLAG_SCROLL_CHAIN_VER)) {
+                return;                     // It is being dragged, such as a fader
+            }
+            lv_obj_send_event(on, LV_EVENT_PRESS_LOST, indev);
+        }
         const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
         const bool upright = dir == LV_DIR_TOP || dir == LV_DIR_BOTTOM;
         lv_indev_wait_release(indev);       // A swipe is not also a tap
@@ -362,6 +376,9 @@ void SceneView::tapped(lv_point_t point)
             return;
         }
     }
+    if (_page == _rows_page && _place) {
+        return;                             // Beside what is drawn there
+    }
     if (_page == _rows_page) {
         // Only the row in the middle is chosen; a tap on another brings it there
         lv_area_t at;                       // The view may be a part of the screen, such as a menu's page
@@ -409,6 +426,9 @@ void SceneView::only(lv_obj_t *page)
         picture("");                        // Two pages have one, each in its place
     }
     _page = page;
+    if (_place && lv_obj_get_parent(_place) != page) {
+        place_on(page, Components::Room::None, "");
+    }
     if (_idle) {
         set_hidden(_idle, true);
     }
@@ -578,10 +598,46 @@ bool SceneView::code(const char *address)
 #endif
 }
 
+// `there`: there is something to draw
+Components::Room SceneView::room_for(const std::optional<ShownAs> &shown_as, bool there)
+{
+    return shown_as && there && _components && !_wide ? _components->room_for(*shown_as) : Components::Room::None;
+}
+
+// An empty place for something else than was there, or none
+lv_obj_t *SceneView::place_on(lv_obj_t *page, Components::Room room, const std::string &what)
+{
+    if (_place && (room == Components::Room::None || lv_obj_get_parent(_place) != page || _placed != what)) {
+        lv_obj_delete(_place);
+        _place = nullptr;
+    }
+    if (!_place && room != Components::Room::None) {
+        _place = plain(page);
+        _placed = what;
+        const bool whole = room == Components::Room::Whole;
+        lv_obj_set_size(_place, _side, whole ? _side : components_height(_side));
+        lv_obj_align(_place, LV_ALIGN_TOP_MID, 0, whole ? 0 : components_top(_side));
+    }
+    return _place;
+}
+
 void SceneView::show_rows(const Rows &rows, int shown)
 {
     lv_label_set_text(_prompt, rows.prompt.c_str());
     const bool empty = rows.items.empty() || rows.loading;
+    const Components::Room room = room_for(rows.shown_as, !empty);
+    if (lv_obj_t *place = place_on(_rows_page, room, room == Components::Room::None ? "" : rows.affordance + '\n' + rows.shown_as->component)) {
+        _can_choose = false;                // Here: what is drawn there says so itself
+        set_hidden(_empty, true);
+        set_hidden(_band, true);
+        const int at = shown - rows.window_start;
+        for (int i = 0; i < 2 * ROWS_EACH_SIDE + 1; ++i) {
+            const bool says = i == 2 * ROWS_EACH_SIDE && at >= 0 && at < static_cast<int>(rows.items.size());
+            lv_label_set_text(_rows[i], says ? rows.items[static_cast<size_t>(at)].label.c_str() : "");
+        }
+        _components->rows(place, rows, shown);
+        return;
+    }
     _can_choose = !empty;
     set_hidden(_empty, !empty);
     set_hidden(_band, empty);
@@ -944,6 +1000,28 @@ void SceneView::lay_out_about_words(int room)
 
 void SceneView::lay_out_words(const Value &value)
 {
+    if (_value_room == Components::Room::Whole) {
+        set_hidden(_value_caption, value.caption.empty());
+        lv_label_set_text(_value_caption, value.caption.c_str());
+        lv_obj_align(_value_caption, LV_ALIGN_CENTER, 0, -_side * 16 / 100);        // Above the reading, which stands in the middle
+        lv_obj_align(_tap_icon, LV_ALIGN_CENTER, 0, _side * 2 / 9);
+        return;
+    }
+    if (_value_room == Components::Room::Middle) {
+        const int top = _side * 17 / 100;
+        cut(_value_title, 1);
+        lv_label_set_text(_value_title, value.title.c_str());
+        lv_obj_align(_value_title, LV_ALIGN_TOP_MID, 0, value.caption.empty() ? top : top - line_height(_value_caption) / 2);
+        set_hidden(_value_caption, value.caption.empty());
+        lv_label_set_text(_value_caption, value.caption.c_str());
+        lv_obj_align(_value_caption, LV_ALIGN_TOP_MID, 0, top + line_height(_value_title) - line_height(_value_caption) / 2);
+        lv_obj_align(_reading, LV_ALIGN_CENTER, 0, _side * 32 / 100);
+        lv_obj_align(_tap_icon, LV_ALIGN_CENTER, 0, _side * 42 / 100);
+        return;
+    }
+    lv_obj_align(_value_caption, LV_ALIGN_CENTER, 0, -_side / 11);
+    lv_obj_align(_reading, LV_ALIGN_CENTER, 0, _side / 12);
+    lv_obj_align(_tap_icon, LV_ALIGN_CENTER, 0, _side * 2 / 9);
     set_hidden(_value_caption, value.caption.empty());
     if (value.caption.empty()) {
         cut(_value_title, 2);
@@ -963,7 +1041,15 @@ void SceneView::lay_out_words(const Value &value)
 void SceneView::show_value(const Value &value, double shown)
 {
     picture(value.image);
-    if (const std::string words = value.title + '\n' + value.caption; words != _value_words) {
+    const Components::Room room = room_for(value.shown_as, true);
+    // Another value is another thing, and never the old one on its way to this one's place
+    lv_obj_t *place = place_on(_value_page, room, room == Components::Room::None ? "" : value.affordance + '\n' + value.subject + '\n' + value.shown_as->component);
+    const bool whole = room == Components::Room::Whole;
+    set_hidden(_arc, place);
+    set_hidden(_reading, whole);
+    set_hidden(_value_title, whole);
+    if (const std::string words = std::to_string(static_cast<int>(room)) + value.title + '\n' + value.caption; words != _value_words) {
+        _value_room = room;
         _value_words = words;               // Not at every turn of the dial
         lay_out_words(value);
     }
@@ -975,7 +1061,16 @@ void SceneView::show_value(const Value &value, double shown)
         lv_obj_set_style_text_color(_tap_icon, lv_color_hex(value.tap->on.value_or(false) ? _colors.accent : _colors.text), 0);
         lv_obj_set_style_opa(_tap_icon, value.tap->enabled ? LV_OPA_COVER : LV_OPA_40, 0);
     }
-    lv_label_set_text(_reading, reading(value, shown).c_str());
+    const std::string text = reading(value, shown);
+    lv_label_set_text(_reading, text.c_str());
+    if (place) {
+        for (lv_obj_t *dot : _mark_dots) {
+            set_hidden(dot, true);
+        }
+        _mark_places.clear();
+        _components->value(place, value, shown, text);
+        return;
+    }
     lv_arc_set_value(_arc, permille(value, shown));
     show_marks(value);
 }
