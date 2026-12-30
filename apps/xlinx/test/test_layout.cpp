@@ -72,6 +72,11 @@ static void values()
     v.says = "1.20 kHz";
     v.value = 80;
     CHECK(reading(v, 80) == "1.20 kHz" && reading(v, 81) == "~1.20 kHz");   // Ahead of the app it has no words of its own
+    v.other_unit = OtherUnit{"°F", 1.8, 32, 1};     // Unless it knows how to write any value
+    CHECK(reading(v, 80) == "1.20 kHz" && reading(v, 21.5) == "70.7 °F" && reading(v, -17.8) == "0.0 °F" && reading(v, -40) == "-40.0 °F");
+    v.assumed = true;
+    CHECK(reading(v, 21.5) == "~70.7 °F");
+    v.assumed = false, v.other_unit.reset();
     v.says.clear();
     CHECK(reading(v, 100) == "100" && reading(v, 0) == "0" && reading(v, 0.05 * 3) == "0.15" && reading(v, 1200000) == "1200000");
     CHECK(reading(v, -0.25) == "-0.25" && reading(v, -0.0001) == "0" && reading(v, 19.9999) == "20" && reading(v, 7.005) == "7.005");

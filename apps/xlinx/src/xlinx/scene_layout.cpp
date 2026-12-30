@@ -129,6 +129,9 @@ static std::string number(double shown)
 template <typename T> static std::string reading_of(const T &value, double shown)
 {
     const std::string about = value.assumed ? "~" : "";
+    if (value.other_unit && shown != value.value) {
+        return about + value.other_unit->words(shown);
+    }
     if (!value.says.empty()) {
         return (shown != value.value ? "~" : about) + value.says;   // Ahead of the app, they are still those of the value before
     }

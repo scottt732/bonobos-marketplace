@@ -105,6 +105,7 @@ struct ArxenalComponents::Way {
     std::string range, view;            // Whose value it is, and the scene that it is drawn in
     std::string held;                   // `view` as it was when the finger that is on it came down
     double shown = 0, step = 1;
+    std::optional<OtherUnit> other;     // That of whoever reads it, for a value that a finger is ahead with
 };
 
 struct ArxenalComponents::Hand {
@@ -279,6 +280,7 @@ void ArxenalComponents::value(lv_obj_t *place, const Value &value, double shown,
     way.text = text;
     way.shown = shown;
     way.step = value.step;
+    way.other = value.other_unit;
     std::string made_for = value.affordance + '\n' + value.title + '\n' + value.unit + '\n' + std::to_string(value.min) + ' ' + std::to_string(value.max) + ' ' + std::to_string(value.step);
     for (const double mark : value.marks) {
         made_for += ' ' + std::to_string(mark);
@@ -311,8 +313,10 @@ void ArxenalComponents::value(lv_obj_t *place, const Value &value, double shown,
             options.on_change = change;
             options.marks = std::move(marks);
             options.size = lv_obj_get_style_width(place, LV_PART_MAIN) * 23 / 24;
-            // The app's own words, and none for a value that a finger is ahead with and that nobody has words for yet
-            options.says = arx::Says([this](float at) { return std::fabs(static_cast<double>(at) - _way->shown) < _way->step / 2 ? _way->text : std::string(); });
+            // The app's own words. For a value that a finger is ahead with there are only those of the unit that is read here
+            options.says = arx::Says([this](float at) {
+                return std::fabs(static_cast<double>(at) - _way->shown) < _way->step / 2 ? _way->text : _way->other ? _way->other->words(at) : std::string();
+            });
             options.lets_through = true;        // What isn't its ring is the scene's
             way.drawn = arx::dial(place, std::move(options));
         } else {
