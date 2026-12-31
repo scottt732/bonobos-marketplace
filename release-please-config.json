@@ -9,6 +9,9 @@
     }
   ],
   "packages": {
+    "apps/arxenal-gallery": {
+      "component": "arxenal-gallery"
+    },
     "apps/convert": {
       "component": "convert"
     },

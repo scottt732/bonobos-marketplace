@@ -7,6 +7,7 @@ The official apps for devices with [BonobOS](https://github.com/xlinx-net/bonobo
 | Timers | Several kitchen timers at once |
 | Convert | Teaspoons, cups, grams and more |
 | xlinx | Pictures, lists and videos of websites on the dial. [Needs xlinx](https://github.com/xlinx-net/bonobos/blob/main/docs/xlinx.md) on a computer |
+| Arxenal | For app makers: every component of [Arxenal](https://github.com/xlinx-net/bonobos/blob/main/sdk/arxenal/README.md) to try |
 
 Devices accept this marketplace from the start. Its key has the code `43D0 4255 47E0 869C`.
 
