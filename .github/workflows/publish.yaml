@@ -54,7 +54,9 @@ jobs:
         fi
         umask 077
         printf '%s\n' "$APP_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
-        ./store pages --key "$RUNNER_TEMP/key.pem"
+        # Only what release-please looks after. An app that isn't in its config yet stays in apps and isn't published
+        jq -r '.packages | keys[] | ltrimstr("apps/")' release-please-config.json > "$RUNNER_TEMP/apps"
+        xargs ./store pages --key "$RUNNER_TEMP/key.pem" < "$RUNNER_TEMP/apps"
         rm "$RUNNER_TEMP/key.pem"
     - name: Put the packages on the branch that devices read
       env:

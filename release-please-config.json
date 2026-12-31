@@ -20,9 +20,6 @@
     },
     "apps/timers": {
       "component": "timers"
-    },
-    "apps/xlinx": {
-      "component": "xlinx"
     }
   }
 }
