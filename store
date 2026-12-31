@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-RELEASES = "https://github.com/scottt732/bonobos/releases/download"
+RELEASES = "https://github.com/xlinx-net/bonobos/releases/download"
 CACHE = Path(os.environ.get("BONOBOS_CACHE") or Path.home() / ".cache" / "bonobos")
 
 
