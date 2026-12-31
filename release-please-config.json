@@ -1,6 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "release-type": "simple",
+  "separate-pull-requests": true,
   "extra-files": [
     {
       "type": "json",
@@ -9,6 +10,9 @@
     }
   ],
   "packages": {
+    "apps/arxenal-gallery": {
+      "component": "arxenal-gallery"
+    },
     "apps/convert": {
       "component": "convert"
     },

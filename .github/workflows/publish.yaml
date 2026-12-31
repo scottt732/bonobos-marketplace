@@ -44,6 +44,20 @@ jobs:
         enable-cache: false
     - run: ./store check
     - run: ./store test
+    - name: Choose the apps that have a release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release list --limit 1000 --json tagName --jq '.[].tagName' --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/tags"
+        for about in apps/*/app.json; do
+          tag=$(jq -r '"\(.id)-v\(.version)"' "$about")
+          if grep -qxF "$tag" "$RUNNER_TEMP/tags"; then
+            jq -r .id "$about" >> "$RUNNER_TEMP/apps"
+          else
+            echo "::notice::$tag has no release, so it isn't published"
+          fi
+        done
+        [ -s "$RUNNER_TEMP/apps" ]
     - name: Build and sign
       env:
         APP_SIGNING_KEY: ${{ secrets.APP_SIGNING_KEY }}
@@ -54,7 +68,7 @@ jobs:
         fi
         umask 077
         printf '%s\n' "$APP_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
-        ./store pages --key "$RUNNER_TEMP/key.pem"
+        xargs ./store pages --key "$RUNNER_TEMP/key.pem" < "$RUNNER_TEMP/apps"
         rm "$RUNNER_TEMP/key.pem"
     - name: Put the packages on the branch that devices read
       env:
