@@ -1,7 +1,7 @@
 {
   "name": "BonobOS Marketplace",
   "sdk": {
-    "version": "v0.2.0",
-    "sha256": "0033116981c375e7579920dceb9f63a2dc97ce5e1a952c3a986f0001822170d2"
+    "version": "v0.3.0",
+    "sha256": "3ef097e48707d0219afc3b19046ff43cfdfcecfa6f79631ae20c49ac52197893"
   }
 }
