@@ -1,0 +1,7 @@
+{
+  "id": "timers",
+  "name": "Timers",
+  "version": "1.2.0",
+  "api": 3,
+  "description": "Several kitchen timers at once"
+}
